@@ -1,0 +1,41 @@
+# Build outputs (CMake / Ninja / ARM GCC / MSVC / Clang)
+build/
+out/
+cmake-build-*/
+*.o
+*.obj
+*.d
+*.a
+*.elf
+*.bin
+*.hex
+*.map
+*.lst
+*.su
+*.cyclo
+*.exe
+*.pdb
+*.ilk
+compile_commands.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# IDE & OS
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local secrets / credentials
+.env
+.env.*
+*.key
+*.pem

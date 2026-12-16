@@ -1,0 +1,40 @@
+{
+    "cmake.useCMakePresets": "always",
+    "cmake.configureOnOpen": false,
+    "cmake.automaticReconfigure": true,
+    "cmake.preferredGenerators": [
+        "Ninja"
+    ],
+    "cmake.cmakePath": "D:/STM32CubeCLT_1.22.0/CMake/bin/cmake.exe",
+    "cmake.environment": {
+        "PATH": "D:/STM32CubeCLT_1.22.0/GNU-tools-for-STM32/bin;D:/STM32CubeCLT_1.22.0/Ninja/bin;D:/STM32CubeCLT_1.22.0/CMake/bin;D:/STM32CubeCLT_1.22.0/STM32CubeProgrammer/bin;${env:PATH}"
+    },
+    "files.associations": {
+        "*.h": "c",
+        "*.c": "c",
+        "*.cmake": "cmake",
+        "CMakeLists.txt": "cmake"
+    },
+    "C_Cpp.default.cStandard": "c99",
+    "C_Cpp.default.compilerPath": "D:/STM32CubeCLT_1.22.0/GNU-tools-for-STM32/bin/arm-none-eabi-gcc.exe",
+    "C_Cpp.default.intelliSenseMode": "gcc-arm",
+    "C_Cpp.default.includePath": [
+        "${workspaceFolder}/App",
+        "${workspaceFolder}/Core/Inc",
+        "${workspaceFolder}/Protocol",
+        "${workspaceFolder}/Control",
+        "${workspaceFolder}/BSP"
+    ],
+    "C_Cpp.default.defines": [
+        "APP_IMU_BACKEND=WIT_UART",
+        "APP_MECANUM_LAYOUT=TOP_X",
+        "APP_ENABLE_VOFA_STREAM=1"
+    ],
+    "files.exclude": {
+        "**/*.obj": true,
+        "**/*.pdb": true
+    },
+    "search.exclude": {
+        "build/**": true
+    }
+}

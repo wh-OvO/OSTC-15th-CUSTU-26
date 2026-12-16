@@ -1,0 +1,81 @@
+{
+  "version": 4,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 22,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "base-arm",
+      "hidden": true,
+      "generator": "Ninja",
+      "toolchainFile": "${sourceDir}/cmake/gcc-arm-none-eabi.cmake",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "APP_MECANUM_LAYOUT": "TOP_X",
+        "APP_ENABLE_VOFA_STREAM": "ON",
+        "APP_ENABLE_I2C_RECOVERY_CHECK": "ON",
+        "APP_ENABLE_UART1_BACKUP": "ON"
+      }
+    },
+    {
+      "name": "arm-stub-debug",
+      "displayName": "ARM stub debug (WIT_UART, no HAL/FreeRTOS)",
+      "description": "Ninja + arm-none-eabi-gcc Cortex-M4F static archive; WIT UART IMU backend, -Wall -Wextra -Werror -Wpedantic",
+      "inherits": "base-arm",
+      "binaryDir": "${sourceDir}/build/arm-stub-debug",
+      "cacheVariables": {
+        "APP_IMU_BACKEND": "WIT_UART",
+        "APP_BUILD_STUB_ARCHIVE": "ON",
+        "APP_BUILD_FIRMWARE_EXE": "OFF",
+        "USE_HAL_DRIVER": "OFF",
+        "USE_FREERTOS": "OFF"
+      }
+    },
+    {
+      "name": "arm-stub-spi2",
+      "displayName": "ARM stub debug (SPI2_ICM42688 + Mahony)",
+      "description": "Same full ARM static build with IMU backend switched to SPI2 ICM-42688-P and Mahony fusion enabled",
+      "inherits": "base-arm",
+      "binaryDir": "${sourceDir}/build/arm-stub-spi2",
+      "cacheVariables": {
+        "APP_IMU_BACKEND": "SPI2_ICM42688",
+        "APP_BUILD_STUB_ARCHIVE": "ON",
+        "APP_BUILD_FIRMWARE_EXE": "OFF",
+        "USE_HAL_DRIVER": "OFF",
+        "USE_FREERTOS": "OFF"
+      }
+    },
+    {
+      "name": "arm-cubemx-debug",
+      "displayName": "STM32CubeMX2 firmware debug (.elf/.bin/.hex)",
+      "description": "Preconfigured for a CubeMX2-generated project: real STM32F4 HAL + FreeRTOS, links chess_app and emits .bin/.hex/size. Requires cmake/stm32cubemx generated sources to exist.",
+      "inherits": "base-arm",
+      "binaryDir": "${sourceDir}/build/arm-cubemx-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "APP_IMU_BACKEND": "WIT_UART",
+        "USE_HAL_DRIVER": "1",
+        "USE_FREERTOS": "1",
+        "APP_BUILD_STUB_ARCHIVE": "OFF",
+        "APP_BUILD_FIRMWARE_EXE": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "arm-stub-debug",
+      "configurePreset": "arm-stub-debug"
+    },
+    {
+      "name": "arm-stub-spi2",
+      "configurePreset": "arm-stub-spi2"
+    },
+    {
+      "name": "arm-cubemx-debug",
+      "configurePreset": "arm-cubemx-debug"
+    }
+  ]
+}

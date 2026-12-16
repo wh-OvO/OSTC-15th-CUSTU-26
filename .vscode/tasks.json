@@ -1,0 +1,197 @@
+{
+    "version": "2.0.0",
+    "options": {
+        "cwd": "${workspaceFolder}"
+    },
+    "inputs": [
+        {
+            "id": "firmwareElf",
+            "type": "promptString",
+            "description": "Firmware ELF produced by arm-cubemx-debug",
+            "default": "${workspaceFolder}/build/arm-cubemx-debug/chess_ec_firmware.elf"
+        },
+        {
+            "id": "firmwareBin",
+            "type": "promptString",
+            "description": "Firmware BIN produced by arm-cubemx-debug",
+            "default": "${workspaceFolder}/build/arm-cubemx-debug/chess_ec_firmware.bin"
+        }
+    ],
+    "tasks": [
+        {
+            "label": "CMake: Configure arm-stub-debug",
+            "type": "process",
+            "command": "D:/STM32CubeCLT_1.22.0/CMake/bin/cmake.exe",
+            "args": [
+                "--preset",
+                "arm-stub-debug"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "CMake: Build arm-stub-debug",
+            "type": "process",
+            "command": "D:/STM32CubeCLT_1.22.0/CMake/bin/cmake.exe",
+            "args": [
+                "--build",
+                "--preset",
+                "arm-stub-debug"
+            ],
+            "dependsOn": "CMake: Configure arm-stub-debug",
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            }
+        },
+        {
+            "label": "CMake: Configure arm-stub-spi2",
+            "type": "process",
+            "command": "D:/STM32CubeCLT_1.22.0/CMake/bin/cmake.exe",
+            "args": [
+                "--preset",
+                "arm-stub-spi2"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "CMake: Build arm-stub-spi2",
+            "type": "process",
+            "command": "D:/STM32CubeCLT_1.22.0/CMake/bin/cmake.exe",
+            "args": [
+                "--build",
+                "--preset",
+                "arm-stub-spi2"
+            ],
+            "dependsOn": "CMake: Configure arm-stub-spi2",
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "group": "build"
+        },
+        {
+            "label": "CMake: Configure arm-cubemx-debug (CubeMX2 generated sources required)",
+            "type": "process",
+            "command": "D:/STM32CubeCLT_1.22.0/CMake/bin/cmake.exe",
+            "args": [
+                "--preset",
+                "arm-cubemx-debug"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "CMake: Build arm-cubemx-debug (.elf/.bin/.hex + size)",
+            "type": "process",
+            "command": "D:/STM32CubeCLT_1.22.0/CMake/bin/cmake.exe",
+            "args": [
+                "--build",
+                "--preset",
+                "arm-cubemx-debug"
+            ],
+            "dependsOn": "CMake: Configure arm-cubemx-debug (CubeMX2 generated sources required)",
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "group": "build"
+        },
+        {
+            "label": "Test: Python protocol suite (Tools/test_protocol.py -v)",
+            "type": "process",
+            "command": "python",
+            "args": [
+                "Tools/test_protocol.py",
+                "-v"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Test: Python offline loopback bench",
+            "type": "process",
+            "command": "python",
+            "args": [
+                "Tools/mock_host_tester.py",
+                "--mode",
+                "loopback"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Test: Host integration WIT_UART (clang-cl)",
+            "type": "process",
+            "command": "pwsh",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}/App/tests/run_host_integration.ps1",
+                "-Backend",
+                "WIT_UART"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Test: Host integration SPI2_ICM42688 + Mahony (clang-cl)",
+            "type": "process",
+            "command": "pwsh",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}/App/tests/run_host_integration.ps1",
+                "-Backend",
+                "SPI2_ICM42688"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Flash: STM32_Programmer_CLI SWD program ELF + verify + reset",
+            "type": "process",
+            "command": "D:/STM32CubeCLT_1.22.0/STM32CubeProgrammer/bin/STM32_Programmer_CLI.exe",
+            "args": [
+                "-c",
+                "port=SWD",
+                "mode=UR",
+                "reset=HWrst",
+                "-w",
+                "${input:firmwareElf}",
+                "-v",
+                "-rst"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Flash: STM32_Programmer_CLI SWD program BIN @0x08000000 + verify + reset",
+            "type": "process",
+            "command": "D:/STM32CubeCLT_1.22.0/STM32CubeProgrammer/bin/STM32_Programmer_CLI.exe",
+            "args": [
+                "-c",
+                "port=SWD",
+                "mode=UR",
+                "reset=HWrst",
+                "-w",
+                "${input:firmwareBin}",
+                "0x08000000",
+                "-v",
+                "-rst"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Flash: STM32_Programmer_CLI erase + mass erase check (SWD)",
+            "type": "process",
+            "command": "D:/STM32CubeCLT_1.22.0/STM32CubeProgrammer/bin/STM32_Programmer_CLI.exe",
+            "args": [
+                "-c",
+                "port=SWD",
+                "mode=UR",
+                "-e",
+                "all"
+            ],
+            "problemMatcher": []
+        }
+    ]
+}
