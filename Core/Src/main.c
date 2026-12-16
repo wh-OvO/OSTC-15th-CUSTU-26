@@ -21,6 +21,7 @@
 #include "app_config.h"
 #include "motor_driver/bsp_motor_at8236.h"
 #include "hmi/bsp_hmi.h"
+#include "diag/bsp_dwt_diag.h"
 
 #ifdef USE_HAL_DRIVER
 #include "stm32f4xx_hal.h"
@@ -129,6 +130,16 @@ void Error_Handler(void)
 {
     App_FatalAlarm();
 }
+
+/*
+ * NOTE for CubeMX2 stm32f4xx_it.c:
+ *   Do not redefine DebugMon_Handler() here so CubeMX2-generated stm32f4xx_it.c
+ *   never triggers a duplicate symbol link error. Instead, paste ONE line inside
+ *   DebugMon_Handler() in Core/Src/stm32f4xx_it.c:
+ *     // USER CODE BEGIN DebugMonitor_IRQn 0
+ *     bsp_dwt_debugmon_handle();
+ *     // USER CODE END DebugMonitor_IRQn 0
+ */
 /* USER CODE END 4 */
 
 #ifdef USE_HAL_DRIVER

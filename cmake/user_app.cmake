@@ -139,6 +139,7 @@ add_library(chess_bsp OBJECT
     "${APP_SOURCE_DIR}/BSP/bsp_hal_stub.c"
     "${APP_SOURCE_DIR}/BSP/comm_hal/bsp_can1.c"
     "${APP_SOURCE_DIR}/BSP/comm_hal/bsp_uart_comm.c"
+    "${APP_SOURCE_DIR}/BSP/diag/bsp_dwt_diag.c"
     "${APP_SOURCE_DIR}/BSP/encoder/bsp_encoder.c"
     "${APP_SOURCE_DIR}/BSP/hmi/bsp_hmi.c"
     "${APP_SOURCE_DIR}/BSP/hmi/bsp_i2c_recovery.c"

@@ -73,6 +73,10 @@
 #define APP_ENABLE_UART1_BACKUP 1
 #endif
 
+#ifndef APP_ENABLE_DWT_PROFILE
+#define APP_ENABLE_DWT_PROFILE 1
+#endif
+
 /* Task cadence (milliseconds). */
 #define APP_PERIOD_SAFETY_MS      10U
 #define APP_PERIOD_CONTROL_MS     5U

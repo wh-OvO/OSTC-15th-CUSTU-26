@@ -11,6 +11,7 @@
 #include "comm_hal/bsp_uart_comm.h"
 #include "hmi/bsp_hmi.h"
 #include "hmi/bsp_i2c_recovery.h"
+#include "diag/bsp_dwt_diag.h"
 #include <string.h>
 
 static bsp_handles_t g_board_handles;
@@ -20,6 +21,9 @@ bsp_status_t BSP_Board_Init(void)
 {
     /* 红线第一条有效动作：PA15 推挽输出高，禁用板载 W25Q16。 */
     bsp_hmi_disable_w25q16();
+
+    /* 启动 DWT->CYCCNT（若已开启则不重置计数，与 bsp_delay_us 共存）。 */
+    bsp_dwt_init();
 
     /* 其余 HMI GPIO 置安全默认电平（D2 灭、蜂鸣器静音、状态灯灭、输入上下拉）。 */
     return bsp_hmi_init();

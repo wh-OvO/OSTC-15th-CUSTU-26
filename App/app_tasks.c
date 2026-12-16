@@ -21,6 +21,7 @@
 #include "app_safety_fsm.h"
 
 #include "bsp_board.h"
+#include "diag/bsp_dwt_diag.h"
 #include "comm_hal/bsp_can1.h"
 #include "comm_hal/bsp_uart_comm.h"
 #include "encoder/bsp_encoder.h"
@@ -35,6 +36,14 @@
 #include "protocol_can.h"
 #include "protocol_uart.h"
 #include "protocol_vofa.h"
+
+#if APP_ENABLE_DWT_PROFILE
+#define APP_PROF_BEGIN() uint32_t _app_prof_t0 = bsp_dwt_begin()
+#define APP_PROF_END(slot) bsp_dwt_end((slot), _app_prof_t0)
+#else
+#define APP_PROF_BEGIN() do { } while (0)
+#define APP_PROF_END(slot) do { (void)(slot); } while (0)
+#endif
 
 #ifdef USE_FREERTOS
 #include "app_entry.h"
@@ -116,6 +125,7 @@ void app_task_safety_step(uint32_t now_ms)
     app_safety_snapshot_t safe;
     uint8_t bus_off;
     uint8_t i;
+    APP_PROF_BEGIN();
 
     app_shared_diag_add(APP_DIAG_SAFETY_STEP, 1U);
 
@@ -195,6 +205,7 @@ void app_task_safety_step(uint32_t now_ms)
     if (task_motion_state_allows_drive(safe.fsm_state) == 0U) {
         (void)bsp_motor_brake_all();
     }
+    APP_PROF_END(BSP_DWT_SLOT_SAFETY);
 }
 
 static void task_entry_loop_safety(void)
@@ -258,6 +269,7 @@ void app_task_control_step(uint32_t now_ms)
     chassis_ctrl_input_t in;
     bsp_status_t enc_st;
     uint8_t i;
+    APP_PROF_BEGIN();
 
     app_shared_diag_add(APP_DIAG_CONTROL_STEP, 1U);
 
@@ -284,6 +296,7 @@ void app_task_control_step(uint32_t now_ms)
     app_shared_get_safety(&safe);
     if (task_motion_state_allows_drive(safe.fsm_state) == 0U) {
         control_publish_inactive(now_ms);
+        APP_PROF_END(BSP_DWT_SLOT_CONTROL);
         return;
     }
     app_shared_get_host(&host);
@@ -353,6 +366,7 @@ void app_task_control_step(uint32_t now_ms)
     }
     g_motion = out;
     app_shared_set_motion(&g_motion);
+    APP_PROF_END(BSP_DWT_SLOT_CONTROL);
 }
 
 static void task_entry_loop_control(void)
@@ -412,6 +426,7 @@ void app_task_imu_odom_step(uint32_t now_ms)
     uint8_t reset_evt;
     uint8_t vis_evt;
     uint8_t i;
+    APP_PROF_BEGIN();
 
     app_shared_diag_add(APP_DIAG_IMU_STEP, 1U);
 
@@ -561,6 +576,7 @@ void app_task_imu_odom_step(uint32_t now_ms)
     os.reset_count = g_odom_reset_count;
     g_odom_snap = os;
     app_shared_set_odom(&g_odom_snap);
+    APP_PROF_END(BSP_DWT_SLOT_IMU_ODOM);
 }
 
 static void task_entry_loop_imu_odom(void)
@@ -647,6 +663,7 @@ void app_task_comm_rx_step(uint32_t now_ms)
     uint8_t buf[32];
     uint32_t n;
     uint32_t i;
+    APP_PROF_BEGIN();
 
     /* Primary channel: CAN1. Bound the work per activation so RX can never
      * starve Task_Control even under a flood. */
@@ -683,6 +700,7 @@ void app_task_comm_rx_step(uint32_t now_ms)
         }
     }
 #endif
+    APP_PROF_END(BSP_DWT_SLOT_COMM_RX);
 }
 
 static void task_entry_loop_comm_rx(void)
@@ -808,6 +826,7 @@ void app_task_comm_tx_step(uint32_t now_ms)
     uint32_t sig;
     uint8_t event_now;
     uint8_t periodic_due;
+    APP_PROF_BEGIN();
 
     app_shared_get_odom(&odom);
     app_shared_get_encoder(&enc);
@@ -843,6 +862,7 @@ void app_task_comm_tx_step(uint32_t now_ms)
             g_tx_last_204_sig = sig;
         }
     }
+    APP_PROF_END(BSP_DWT_SLOT_COMM_TX);
 }
 
 static void task_entry_loop_comm_tx(void)
@@ -917,6 +937,7 @@ void app_task_logic_fsm_step(uint32_t now_ms)
     uint32_t faults;
     uint8_t start_evt;
     uint8_t k1_evt;
+    APP_PROF_BEGIN();
 
     app_shared_diag_add(APP_DIAG_LOGIC_STEP, 1U);
     app_shared_get_hmi(&raw);
@@ -1043,6 +1064,7 @@ void app_task_logic_fsm_step(uint32_t now_ms)
 
     g_logic_prev_state = (uint8_t)state;
     g_logic_first = 0U;
+    APP_PROF_END(BSP_DWT_SLOT_LOGIC);
 }
 
 static void task_entry_loop_logic_fsm(void)
@@ -1073,6 +1095,7 @@ static uint8_t g_d2_known;
 void app_task_hmi_debug_step(uint32_t now_ms)
 {
     uint8_t want_on;
+    APP_PROF_BEGIN();
 
     app_shared_diag_add(APP_DIAG_HMI_STEP, 1U);
 
@@ -1120,6 +1143,7 @@ void app_task_hmi_debug_step(uint32_t now_ms)
         }
     }
 #endif
+    APP_PROF_END(BSP_DWT_SLOT_HMI_DBG);
 }
 
 static void task_entry_loop_hmi_debug(void)

@@ -24,6 +24,7 @@
 #include "protocol_vofa.h"
 
 #include "bsp_board.h"
+#include "diag/bsp_dwt_diag.h"
 #include "comm_hal/bsp_can1.h"
 #include "comm_hal/bsp_uart_comm.h"
 #include "encoder/bsp_encoder.h"
@@ -1606,6 +1607,100 @@ static void test08_spi2_mahony_vofa(void)
 #endif
 
 /* ========================================================================== */
+/* T09: Zero-printf DWT cycle profiler, watchpoint (0x6 write), crash blackbox*/
+/* ========================================================================== */
+
+static void test09_dwt_diag(void)
+{
+    bsp_dwt_prof_slot_t slots[BSP_DWT_SLOT_COUNT];
+    bsp_dwt_blackbox_t bb;
+    uint32_t watched_word = 0x11223344UL;
+    uint32_t fake_frame[8];
+    char csv[512];
+    char line[160];
+    size_t csv_len;
+    size_t line_len;
+    uint32_t t0;
+
+    group_begin("T09 DWT cycle profiler, 0x6 write watchpoint & crash blackbox");
+
+    /* Prior tasks in T01..T08 must have automatically populated DWT slots. */
+    App_GetDwtProfile(slots);
+    CHECK(slots[BSP_DWT_SLOT_CONTROL].call_count > 0U);
+    CHECK(slots[BSP_DWT_SLOT_SAFETY].call_count > 0U);
+
+    /* Profiling: reset, simulate 1680 cycles (10.0 us @ 168 MHz) on Control. */
+    bsp_dwt_init();
+    CHECK((CoreDebug->DEMCR & CoreDebug_DEMCR_TRCENA_Msk) != 0U);
+    CHECK((DWT->CTRL & DWT_CTRL_CYCCNTENA_Msk) != 0U);
+    bsp_dwt_prof_reset();
+    t0 = bsp_dwt_begin();
+    DWT->CYCCNT += 1680U;
+    bsp_dwt_end(BSP_DWT_SLOT_CONTROL, t0);
+    App_GetDwtProfile(slots);
+    CHECK(slots[BSP_DWT_SLOT_CONTROL].call_count == 1U);
+    CHECK(slots[BSP_DWT_SLOT_CONTROL].max_cycles == 1680U);
+    CHECK_NEAR(slots[BSP_DWT_SLOT_CONTROL].max_us, 10.0, 0.05);
+    CHECK(slots[BSP_DWT_SLOT_CONTROL].overrun_count == 0U);
+
+    /* Budget overrun check: set 5 us budget and feed 1680 cycles (10 us). */
+    CHECK(bsp_dwt_prof_set_budget(BSP_DWT_SLOT_CONTROL, 5.0f) == BSP_OK);
+    t0 = bsp_dwt_begin();
+    DWT->CYCCNT += 1680U;
+    bsp_dwt_end(BSP_DWT_SLOT_CONTROL, t0);
+    CHECK(bsp_dwt_prof_get(BSP_DWT_SLOT_CONTROL, &slots[BSP_DWT_SLOT_CONTROL]) == BSP_OK);
+    CHECK(slots[BSP_DWT_SLOT_CONTROL].overrun_count == 1U);
+    csv_len = bsp_dwt_format_prof_csv(csv, sizeof(csv));
+    CHECK(csv_len > 30U);
+    CHECK(strstr(csv, "Control,2,10.0,10.0,10.0,5.0,1") != NULL);
+
+    /* Watchpoint: verify write mode uses 0x6 (NOT 0x5 read!) and MASK0=2 for 4B. */
+    CHECK(bsp_dwt_watch_set(0U, &watched_word, 4U, BSP_DWT_WATCH_WRITE) == BSP_OK);
+    CHECK((CoreDebug->DEMCR & CoreDebug_DEMCR_MON_EN_Msk) != 0U);
+    CHECK(DWT->COMP0 == (uint32_t)(uintptr_t)&watched_word);
+    CHECK(DWT->MASK0 == 2U);
+    CHECK((DWT->FUNCTION0 & DWT_FUNCTION_FUNCTION_Msk) == 0x6U);
+    /* Reject unaligned 4-byte watchpoint or non-power-of-two size. */
+    CHECK(bsp_dwt_watch_set(0U, ((const uint8_t *)&watched_word) + 1, 4U, BSP_DWT_WATCH_WRITE) == BSP_ERR_CONFIG);
+    CHECK(bsp_dwt_watch_set(0U, &watched_word, 3U, BSP_DWT_WATCH_WRITE) == BSP_ERR_PARAM);
+
+    /* Crash blackbox in DebugMon: simulate matched comp0 + stacked PSP PC/LR. */
+    DWT->FUNCTION0 |= DWT_FUNCTION_MATCHED_Msk;
+    SCB->DFSR = SCB_DFSR_DWTTRAP_Msk;
+    memset(fake_frame, 0, sizeof(fake_frame));
+    fake_frame[5] = 0x08001235UL; /* LR */
+    fake_frame[6] = 0x08004568UL; /* PC */
+    fake_frame[7] = 0x21000000UL; /* xPSR */
+    bsp_dwt_debugmon_handle_frame(fake_frame, 0x20004000UL);
+    /* Comparator0 must be disarmed after trap, and blackbox must verify valid. */
+    CHECK((DWT->FUNCTION0 & DWT_FUNCTION_FUNCTION_Msk) == 0U);
+    CHECK(bsp_dwt_blackbox_read(&bb) == 1U);
+    CHECK(bb.magic == BSP_DWT_BLACKBOX_MAGIC);
+    CHECK(bb.matched_mask == 0x1U);
+    CHECK(bb.fault_pc == 0x08004568UL);
+    CHECK(bb.fault_lr == 0x08001235UL);
+    CHECK(bb.motor_braked == 1U);
+    line_len = bsp_dwt_format_blackbox(&bb, line, sizeof(line));
+    CHECK(line_len > 20U);
+    CHECK(strstr(line, "pc=0x08004568") != NULL);
+
+    /* Warm reboot simulation: App_Init snapshots surviving blackbox before tasks start. */
+    setup_peripherals();
+    CHECK(App_Init(&g_handles) == APP_OK);
+    memset(&bb, 0, sizeof(bb));
+    CHECK(App_GetLastCrashBlackbox(&bb) == 1U);
+    CHECK(bb.fault_pc == 0x08004568UL);
+
+    /* Corrupt checksum -> blackbox reader must reject garbage. */
+    g_dwt_blackbox.fault_pc ^= 0x1U;
+    CHECK(bsp_dwt_blackbox_read(&bb) == 0U);
+    bsp_dwt_blackbox_clear();
+    CHECK(bsp_dwt_blackbox_read(&bb) == 0U);
+
+    group_end("T09 DWT cycle profiler, 0x6 write watchpoint & crash blackbox");
+}
+
+/* ========================================================================== */
 /* main                                                                       */
 /* ========================================================================== */
 
@@ -1630,6 +1725,7 @@ int main(void)
 #else
     test08_spi2_mahony_vofa();
 #endif
+    test09_dwt_diag();
 
     printf("------------------------------------------------------------\n");
     printf("SUMMARY: groups=%u passed=%u failed_groups=%u checks=%u failed_checks=%u\n",

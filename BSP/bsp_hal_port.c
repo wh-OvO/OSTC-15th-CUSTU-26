@@ -30,6 +30,8 @@ void bsp_delay_us(uint32_t us)
 
     if ((CoreDebug->DEMCR & CoreDebug_DEMCR_TRCENA_Msk) == 0U) {
         CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    }
+    if ((DWT->CTRL & DWT_CTRL_CYCCNTENA_Msk) == 0U) {
         DWT->CYCCNT = 0U;
         DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
     }

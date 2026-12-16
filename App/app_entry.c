@@ -16,6 +16,8 @@
 static uint8_t g_app_initialized;
 static uint8_t g_tasks_created;
 static uint32_t g_stack_watermarks[APP_TASK_COUNT];
+static bsp_dwt_blackbox_t g_boot_blackbox;
+static uint8_t g_has_boot_blackbox;
 
 #ifdef USE_FREERTOS
 static app_task_handle_t g_task_handles[APP_TASK_COUNT];
@@ -47,9 +49,12 @@ app_status_t App_Init(const bsp_handles_t *handles)
     g_app_initialized = 0U;
     g_tasks_created = 0U;
     memset(g_stack_watermarks, 0, sizeof(g_stack_watermarks));
+    memset(&g_boot_blackbox, 0, sizeof(g_boot_blackbox));
+    g_has_boot_blackbox = bsp_dwt_blackbox_read(&g_boot_blackbox);
 
     app_shared_init();
     app_tasks_init();
+    bsp_dwt_prof_reset();
 
     bst = bsp_board_init_all(handles);
     if (bst != BSP_OK) {
@@ -117,4 +122,25 @@ void App_GetStackWatermarks(uint32_t out_words[APP_TASK_COUNT])
     crit = app_critical_enter();
     memcpy(out_words, g_stack_watermarks, sizeof(g_stack_watermarks));
     app_critical_exit(crit);
+}
+
+uint8_t App_GetLastCrashBlackbox(bsp_dwt_blackbox_t *out)
+{
+    if ((out == NULL) || (g_has_boot_blackbox == 0U)) {
+        return 0U;
+    }
+    memcpy(out, &g_boot_blackbox, sizeof(*out));
+    return 1U;
+}
+
+void App_GetDwtProfile(bsp_dwt_prof_slot_t out_slots[BSP_DWT_SLOT_COUNT])
+{
+    uint8_t i;
+
+    if (out_slots == NULL) {
+        return;
+    }
+    for (i = 0U; i < (uint8_t)BSP_DWT_SLOT_COUNT; i++) {
+        (void)bsp_dwt_prof_get((bsp_dwt_slot_id_t)i, &out_slots[i]);
+    }
 }

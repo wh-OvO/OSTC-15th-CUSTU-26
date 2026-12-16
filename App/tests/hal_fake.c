@@ -38,6 +38,11 @@ ADC_TypeDef bsp_stub_adc1;
 I2C_TypeDef bsp_stub_i2c1;
 CAN_TypeDef bsp_stub_can1;
 
+CoreDebug_Type bsp_stub_coredebug;
+DWT_Type bsp_stub_dwt = { .CTRL = (4UL << DWT_CTRL_NUMCOMP_Pos) };
+SCB_Type bsp_stub_scb;
+uint32_t SystemCoreClock = 168000000UL;
+
 uint32_t bsp_stub_tick_ms = 0U;
 uint32_t *bsp_stub_adc_dma_buffer = NULL;
 uint32_t bsp_stub_adc_dma_length = 0U;
@@ -113,6 +118,11 @@ void fake_hal_init(void)
     memset(&bsp_stub_adc1, 0, sizeof(bsp_stub_adc1));
     memset(&bsp_stub_i2c1, 0, sizeof(bsp_stub_i2c1));
     memset(&bsp_stub_can1, 0, sizeof(bsp_stub_can1));
+    memset(&bsp_stub_coredebug, 0, sizeof(bsp_stub_coredebug));
+    memset(&bsp_stub_dwt, 0, sizeof(bsp_stub_dwt));
+    bsp_stub_dwt.CTRL = (4UL << DWT_CTRL_NUMCOMP_Pos);
+    memset(&bsp_stub_scb, 0, sizeof(bsp_stub_scb));
+    SystemCoreClock = 168000000UL;
 
     /* Hardware strap defaults:
      * PA0 K1 released (low), PB6/PB7 I2C pull-ups high, PE0 E-stop NC closed

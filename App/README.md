@@ -129,6 +129,7 @@ HMI 位：`hmi_bits.bit0=START_BTN` 为消抖后 PE3 电平；`bit1=TEAM_IS_WHIT
    (void)App_StartRTOS();
    /* USER CODE END 2 */
    ```
+   同时可在 CubeMX2 生成的 `Core/Src/stm32f4xx_it.c` 中 `DebugMon_Handler()` 的 `USER CODE BEGIN DebugMonitor_IRQn 0` 填入一行 `bsp_dwt_debugmon_handle();`（需 `#include "diag/bsp_dwt_diag.h"`），以启用脱机 Watchpoint 急刹与 `.noinit` 崩溃黑匣子；7 个任务的周期耗时已自动打点至全局 `g_dwt_prof[]`（或调用 `App_GetDwtProfile()`、`App_GetLastCrashBlackbox()` 获取）。
    注意：若 Cube 为 FreeRTOS 生成 CMSIS-RTOS 包装且同时启用其默认任务，请只保留一种调度入口——本架构的七个任务由 `App_StartRTOS()` 创建。不要在 Cube 的 EXTI0 等回调里重复定义 BSP 已提供的 HAL 强回调；若要加硬件 EXTI 立即急停 ISR，只调用 `...FromISR` 合法 API 或设置标志，控制保护仍由 `Task_Safety` 100 Hz 的 `bsp_hmi_poll()+FSM` 与 BSP 驱动主路径完成。
 4. **命令行构建**：确保 `D:\STM32CubeCLT_1.22.0` 存在（或用 `-DARM_TOOLCHAIN_DIR=...`）；执行 `cmake --preset arm-cubemx-debug && cmake --build --preset arm-cubemx-debug`。Preset 定义 `USE_HAL_DRIVER=1`、`USE_FREERTOS=1`、`APP_BUILD_FIRMWARE_EXE=ON`，`cmake/user_app.cmake` 把 `chess_app`（含 Protocol/Control/BSP 对象库）链接到生成的固件 target，并在 POST_BUILD 自动生成 `.bin`、`.hex` 与 `arm-none-eabi-size` 输出（ELF 由链接器产生）。若 Cube 生成的可执行 target 不叫 `${CMAKE_PROJECT_NAME}`，额外传 `-DAPP_FIRMWARE_TARGET=<target>`。IMU 后端可在配置时改 `-DAPP_IMU_BACKEND=SPI2_ICM42688`。
 5. **SWD 烧录**：用 VS Code 任务 `Flash: STM32_Programmer_CLI SWD program ELF + verify + reset`（或 `.bin @0x08000000` 模板；`.vscode/tasks.json` 还含 CMake Configure/Build、Python 协议测试、主机集成测试任务，兼容 STM32Cube for VS Code 的 CMakePresets 工作流），等价命令：

@@ -565,6 +565,65 @@ uint32_t HAL_RCC_GetHCLKFreq(void);
 uint32_t HAL_GetTick(void);
 void HAL_Delay(uint32_t Delay);
 
+/* ------------------------- CoreDebug / DWT / SCB ------------------------ */
+typedef struct {
+    volatile uint32_t DHCSR;
+    volatile uint32_t DCRSR;
+    volatile uint32_t DCRDR;
+    volatile uint32_t DEMCR;
+} CoreDebug_Type;
+
+typedef struct {
+    volatile uint32_t CTRL;
+    volatile uint32_t CYCCNT;
+    volatile uint32_t CPICNT;
+    volatile uint32_t EXCCNT;
+    volatile uint32_t SLEEPCNT;
+    volatile uint32_t LSUCNT;
+    volatile uint32_t FOLDCNT;
+    volatile uint32_t PCSR;
+    volatile uint32_t COMP0;
+    volatile uint32_t MASK0;
+    volatile uint32_t FUNCTION0;
+    uint32_t RESERVED0[1];
+    volatile uint32_t COMP1;
+    volatile uint32_t MASK1;
+    volatile uint32_t FUNCTION1;
+    uint32_t RESERVED1[1];
+    volatile uint32_t COMP2;
+    volatile uint32_t MASK2;
+    volatile uint32_t FUNCTION2;
+    uint32_t RESERVED2[1];
+    volatile uint32_t COMP3;
+    volatile uint32_t MASK3;
+    volatile uint32_t FUNCTION3;
+} DWT_Type;
+
+typedef struct {
+    volatile uint32_t DFSR;
+} SCB_Type;
+
+extern CoreDebug_Type bsp_stub_coredebug;
+extern DWT_Type bsp_stub_dwt;
+extern SCB_Type bsp_stub_scb;
+extern uint32_t SystemCoreClock;
+
+#define CoreDebug (&bsp_stub_coredebug)
+#define DWT       (&bsp_stub_dwt)
+#define SCB       (&bsp_stub_scb)
+
+#define CoreDebug_DHCSR_C_DEBUGEN_Msk (1UL << 0)
+#define CoreDebug_DEMCR_TRCENA_Msk    (1UL << 24)
+#define CoreDebug_DEMCR_MON_EN_Msk    (1UL << 16)
+
+#define DWT_CTRL_CYCCNTENA_Msk        (1UL << 0)
+#define DWT_CTRL_NUMCOMP_Pos          28U
+#define DWT_CTRL_NUMCOMP_Msk          (0xFUL << DWT_CTRL_NUMCOMP_Pos)
+#define DWT_FUNCTION_MATCHED_Msk      (1UL << 24)
+#define DWT_FUNCTION_FUNCTION_Msk     (0xFUL << 0)
+
+#define SCB_DFSR_DWTTRAP_Msk          (1UL << 2)
+
 /* 供宿主 / 静态核验脚本观察桩内部状态（真实 HAL 模式不存在）。 */
 extern uint32_t bsp_stub_tick_ms;
 extern uint32_t *bsp_stub_adc_dma_buffer;   /* HAL_ADC_Start_DMA 记录的目标缓冲，便于宿主注入样本 */

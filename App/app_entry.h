@@ -16,6 +16,7 @@
 #include <stdint.h>
 
 #include "bsp_board.h"
+#include "diag/bsp_dwt_diag.h"
 #include "app_tasks.h"
 
 #ifdef __cplusplus
@@ -54,6 +55,18 @@ void App_GetStackWatermarks(uint32_t out_words[APP_TASK_COUNT]);
 
 /** Internal: called by task bodies to record their FreeRTOS high-water mark. */
 void app_entry_note_stack_watermark(uint8_t task_index);
+
+/**
+ * @brief Retrieve any pre-reset DWT Watchpoint/DebugMon crash record preserved
+ *        in .noinit SRAM across reboot.
+ * @return 1 if a valid crash blackbox was captured at boot, 0 otherwise.
+ */
+uint8_t App_GetLastCrashBlackbox(bsp_dwt_blackbox_t *out);
+
+/**
+ * @brief Copy DWT cycle/microsecond profiling statistics for all 8 slots.
+ */
+void App_GetDwtProfile(bsp_dwt_prof_slot_t out_slots[BSP_DWT_SLOT_COUNT]);
 
 #ifdef __cplusplus
 }

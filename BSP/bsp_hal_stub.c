@@ -39,6 +39,11 @@ ADC_TypeDef bsp_stub_adc1;
 I2C_TypeDef bsp_stub_i2c1;
 CAN_TypeDef bsp_stub_can1;
 
+CoreDebug_Type bsp_stub_coredebug;
+DWT_Type bsp_stub_dwt = { .CTRL = (4UL << DWT_CTRL_NUMCOMP_Pos) };
+SCB_Type bsp_stub_scb;
+uint32_t SystemCoreClock = 168000000UL;
+
 uint32_t bsp_stub_tick_ms = 0U;
 uint32_t *bsp_stub_adc_dma_buffer = NULL;
 uint32_t bsp_stub_adc_dma_length = 0U;

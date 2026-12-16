@@ -21,6 +21,7 @@ CubeMX2 生成的 `Core/` 代码均不被 BSP 反向包含。所有实板引脚�
 | `comm_hal/bsp_uart_comm.*` | USART1 DMA+IDLE 接收环、USART3 非阻塞 DMA 发送 + JustFloat | `bsp_uart_comm_init()`, `bsp_uart1_read()`, `bsp_uart3_write_justfloat()` |
 | `hmi/bsp_hmi.*` | W25Q16 禁用、D2/K1、急停/发车/拨码、蜂鸣器状态机、状态灯 | `bsp_hmi_init()`, `bsp_hmi_poll()`, `bsp_hmi_take_start_event()`, `bsp_hmi_buzzer_play()` |
 | `hmi/bsp_i2c_recovery.*` | I2C1 PB6/PB7 9-SCL + STOP + HAL_I2C_Init 死锁恢复 | `bsp_i2c_recovery_init()`, `bsp_i2c_recovery_check()`, `bsp_i2c_recovery_run()` |
+| `diag/bsp_dwt_diag.*` | 零 `printf` DWT 周期剖析、写监视点 (`0x6`) 与 `.noinit` 崩溃黑匣子 | `bsp_dwt_init()`, `BSP_DWT_PROFILE()`, `bsp_dwt_watch_set()`, `bsp_dwt_debugmon_handle()` |
 
 轮序全局统一：`BSP_WHEEL_FL=0, FR=1, RL=2, RR=3`，与 `Protocol/protocol_types.h` 的 `PROTO_STALL_*` / `proto_fb_wheel_rpm_t` 一致。
 
@@ -150,6 +151,11 @@ bsp_status_t st = bsp_board_init_all(&s_bsp); /* 失败返回首个错误码，�
 - `bsp_i2c_recovery_check()`：SDA 或 SCL 为低时自动进入恢复；空闲直接返回 `BSP_OK`。
 - 恢复流程：`HAL_I2C_DeInit` → PB6/PB7 改开漏 GPIO → 释放两线 → 最多 9 个 SCL 脉冲（每拍后查 SDA，高电平提前结束）→ STOP → 检查两线为高 → `HAL_I2C_Init`（依赖 Core 的 MspInit 恢复 AF）→ 成功后累计 `recover_success`。9 拍后仍被拉死返回 `BSP_ERR_TIMEOUT` 并置 `recover_failed`（外设仍已重建）。
 - 时序半周期 5 µs（约 100 kHz），使用 DWT 忙等；仅可在任务上下文调用。
+
+### DWT 性能剖析与硬件 Watchpoint 黑匣子
+- `BSP_Board_Init()` 自动调用 `bsp_dwt_init()` 开启 `CoreDebug->DEMCR.TRCENA` 与 `DWT->CYCCNT`（与 `bsp_delay_us()` 共用同一计数器，启动后绝不再清零 `CYCCNT`）。
+- `g_dwt_prof[BSP_DWT_SLOT_COUNT]` 全程零 `printf`，可直接加入 VS Code Live Watch 查看 7 个任务与自定义槽位的 `last_us / max_us / overrun_count`，或用 `bsp_dwt_format_prof_csv()` 在低优先级任务输出标准 CSV。
+- `bsp_dwt_watch_set()` 严格使用 ARMv7-M `0x6`（仅写触发，区别于 `0x5` 读触发）并按 2 的幂次设置 `MASKn` 与地址对齐；脱机状态下把 `bsp_dwt_debugmon_handle()` 放入 `stm32f4xx_it.c` 的 `DebugMon_Handler()` 内，触发时先急刹四轮再把 `PSP` 现场 `PC/LR` 与匹配比较器写入 `.noinit` 区 `g_dwt_blackbox`（带校验和），复位后可用 `arm-none-eabi-addr2line` 精确定位踩内存源码行。
 
 ## 5. 本地验证证据（本仓库）
 
