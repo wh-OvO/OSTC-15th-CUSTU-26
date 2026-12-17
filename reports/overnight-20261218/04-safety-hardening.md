@@ -1,5 +1,7 @@
 # 04 P0 安全加固批次：跨批停止/急停锁存 + 失速主动制动锁存
 
+> **后续修补（2026-12-18）**：独立审查发现本批的“纯 ENABLE 握手”未排除 `YAW_LOCK` 等其他位；提交 `c1d7732` 已收紧为 `ctrl_flags == PROTO_CTRL_ENABLE` 恰好相等，并补 T12 回归。本报告是当时实现/审计记录，最终状态以 `05-lead-summary.md`、`09-independent-verifier.md`、`10-post-verifier-fixes.md` 为准。
+
 > 执行：ds-safety-hardening（夜间第二棒）；日期：2026-12-18；分支 `work/overnight-20261218`。
 > 代码提交：`773c34c60f605fc4fe9e181c29e85543603c0f42`（`fix(safety): latch stops across batches and brake on confirmed stall`），父提交 `b7d5349`（其他代理的 tuning 文档提交，与本批无文件重叠；本批未改动其文件）。本报告与最终日志随后单独一个 docs 提交。
 > 范围：只改 App/Control/tests/README 与 `docs/04` 受影响的两处；**未改 `Protocol/` 任何字节/ID/位域、未改 0x105/0x205、未碰调参工具/算法仓/HAL 库/其他代理未跟踪文件**。全部验证为**主机替身测试 + ARM 交叉编译**，没有任何实车/上板带载结论。
