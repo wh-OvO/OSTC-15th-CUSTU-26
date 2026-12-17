@@ -1,0 +1,27 @@
+[1/21] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/bsp_hal_stub.c.obj
+[2/21] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/motor_driver/bsp_motor_at8236.c.obj
+[3/21] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/hmi/bsp_i2c_recovery.c.obj
+[4/21] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/imu/bsp_imu_spi2_raw.c.obj
+[5/21] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/hmi/bsp_hmi.c.obj
+[6/21] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/power_adc/bsp_power_adc.c.obj
+[7/21] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/imu/bsp_imu_wit_uart.c.obj
+[8/21] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/imu/bsp_imu.c.obj
+[9/21] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/comm_hal/bsp_can1.c.obj
+[10/21] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/bsp_board.c.obj
+[11/21] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/bsp_hal_port.c.obj
+[12/21] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/comm_hal/bsp_uart_comm.c.obj
+[13/21] Building C object firmware/CMakeFiles/f407vet6.dir/Core/Src/stm32f4xx_it.c.obj
+[14/21] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/encoder/bsp_encoder.c.obj
+[15/21] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/diag/bsp_dwt_diag.c.obj
+[16/21] Building C object firmware/CMakeFiles/chess_app.dir/__/App/app_safety_fsm.c.obj
+[17/21] Building C object firmware/CMakeFiles/f407vet6.dir/Core/Src/main.c.obj
+[18/21] Building C object firmware/CMakeFiles/chess_app.dir/__/App/app_entry.c.obj
+[19/21] Building C object firmware/CMakeFiles/chess_app.dir/__/App/app_shared_state.c.obj
+[20/21] Building C object firmware/CMakeFiles/chess_app.dir/__/App/app_tasks.c.obj
+[21/21] Linking C executable firmware\f407vet6.elf; Generating f407vet6.bin and f407vet6.hex; Firmware memory usage (arm-none-eabi-size)
+Memory region         Used Size  Region Size  %age Used
+             RAM:       61184 B       128 KB     46.68%
+          CCMRAM:           0 B        64 KB      0.00%
+           FLASH:      110276 B       512 KB     21.03%
+   text	   data	    bss	    dec	    hex	filename
+ 110156	    112	  61080	 171348	  29d54	C:/Users/Lenovo/Desktop/elec_control/2027光设大赛赛题一智能象棋对抗赛/电控/build/arm-cubemx-debug/firmware/f407vet6.elf

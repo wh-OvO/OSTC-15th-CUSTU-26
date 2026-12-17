@@ -1,0 +1,12 @@
+[04:42:41] ds-repo-surgeon audit start: branch=work/overnight-20261218 base=f5cd0da (clean except reports/).
+[04:42:41] Read lead plan, docs/05, App/Control/BSP/Protocol/cmake/tests. Added Control/tests/run_host_tests.ps1 as reproducible host runner.
+[04:46:11] Baseline Control host actual: 403 checks / 0 failures (new runner Control/tests/run_host_tests.ps1).
+[04:46:11] Found CAN defect: HAL_CAN_ResetError keeps State=LISTENING so HAL_CAN_Start returns NOT_READY; fake HAL was too permissive. Filter IDE/RTR mask wrongly in high halfword. Added T11 + realistic fake state machine/ESR.BOFF: pre-fix WIT failed 8/493 checks (log repo-can-recovery-before.log).
+[04:46:11] Fixed BSP/comm_hal/bsp_can1.c Stop->ResetError->Start outside PRIMASK + ESR.BOFF check + low-halfword IDE/RTR mask; post-fix WIT 493 checks PASS, SPI2 519 checks PASS, arm-cubemx-debug EXIT=0.
+[04:46:11] Found Control zero-ceiling stale telemetry: added 17 checks, pre-fix 420 checks/9 failures; fixed cascade zero branch; post-fix Control 420 checks/0 failures.
+[04:46:11] Found f407vet6 CPU fault handlers HardFault/MemManage/BusFault/UsageFault looped without braking; added bsp_motor_brake_all in USER CODE, arm ELF disassembly confirms 4 BL targets (repo-fault-handlers-disasm.log).
+[04:47:20] commit fix(bsp-can): 007fe8b
+[04:47:22] commit fix(firmware): 8708ca5
+[04:47:24] commit fix(control): 8c53730
+[04:48:29] FINAL VERIFIED @ code HEAD 8c53730: arm-cubemx-debug EXIT=0 (FLASH 110340B/RAM 61184B); WIT 11 groups/493 checks PASS; SPI2 11 groups/519 checks PASS; Control 420 checks PASS; protocol 32 tests OK; mock loopback PASS (172 valid/0 CRC/0 dropped); arm-stub-debug & arm-stub-spi2 configure+build EXIT=0.
+[04:48:29] Report written reports/overnight-20261218/01-repo-audit-and-changes.md. No pending source/test changes; commit docs/logs next. Other agent docs/07 untracked left untouched.

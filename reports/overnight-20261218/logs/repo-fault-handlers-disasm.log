@@ -1,0 +1,8 @@
+08000c86 <HardFault_Handler>:
+ 8000c88:	f017 fbae 	bl	80183e8 <bsp_motor_brake_all>
+08000c8e <MemManage_Handler>:
+ 8000c90:	f017 fbaa 	bl	80183e8 <bsp_motor_brake_all>
+08000c96 <BusFault_Handler>:
+ 8000c98:	f017 fba6 	bl	80183e8 <bsp_motor_brake_all>
+08000c9e <UsageFault_Handler>:
+ 8000ca0:	f017 fba2 	bl	80183e8 <bsp_motor_brake_all>

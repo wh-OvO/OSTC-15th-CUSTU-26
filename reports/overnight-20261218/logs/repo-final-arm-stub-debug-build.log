@@ -1,0 +1,21 @@
+[1/21] Building C object CMakeFiles/chess_bsp.dir/BSP/bsp_hal_port.c.obj
+[2/21] Building C object CMakeFiles/chess_bsp.dir/BSP/bsp_hal_stub.c.obj
+[3/21] Building C object CMakeFiles/chess_bsp.dir/BSP/encoder/bsp_encoder.c.obj
+[4/21] Building C object CMakeFiles/chess_bsp.dir/BSP/imu/bsp_imu.c.obj
+[5/21] Building C object CMakeFiles/chess_bsp.dir/BSP/bsp_board.c.obj
+[6/21] Building C object CMakeFiles/chess_bsp.dir/BSP/motor_driver/bsp_motor_at8236.c.obj
+[7/21] Building C object CMakeFiles/chess_control.dir/Control/pid/cascade_chassis_ctrl.c.obj
+[8/21] Building C object CMakeFiles/chess_bsp.dir/BSP/hmi/bsp_i2c_recovery.c.obj
+[9/21] Building C object CMakeFiles/chess_bsp.dir/BSP/comm_hal/bsp_can1.c.obj
+[10/21] Building C object CMakeFiles/chess_bsp.dir/BSP/comm_hal/bsp_uart_comm.c.obj
+[11/21] Building C object CMakeFiles/chess_bsp.dir/BSP/hmi/bsp_hmi.c.obj
+[12/21] Building C object CMakeFiles/chess_core.dir/Core/Src/main.c.obj
+[13/21] Building C object CMakeFiles/chess_bsp.dir/BSP/imu/bsp_imu_wit_uart.c.obj
+[14/21] Building C object CMakeFiles/chess_bsp.dir/BSP/imu/bsp_imu_spi2_raw.c.obj
+[15/21] Building C object CMakeFiles/chess_bsp.dir/BSP/power_adc/bsp_power_adc.c.obj
+[16/21] Building C object CMakeFiles/chess_bsp.dir/BSP/diag/bsp_dwt_diag.c.obj
+[17/21] Building C object CMakeFiles/chess_app.dir/App/app_entry.c.obj
+[18/21] Building C object CMakeFiles/chess_app.dir/App/app_safety_fsm.c.obj
+[19/21] Building C object CMakeFiles/chess_app.dir/App/app_shared_state.c.obj
+[20/21] Building C object CMakeFiles/chess_app.dir/App/app_tasks.c.obj
+[21/21] Linking C static library libchess_ec_firmware.a

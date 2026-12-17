@@ -1,0 +1,37 @@
+test_dlc_and_null_errors (__main__.TestCANBoundsAndErrors.test_dlc_and_null_errors) ... ok
+test_every_field_min_max_roundtrip (__main__.TestCANBoundsAndErrors.test_every_field_min_max_roundtrip) ... ok
+test_integer_wrap_and_type_errors (__main__.TestCANBoundsAndErrors.test_integer_wrap_and_type_errors) ... ok
+test_semantic_range_errors_on_pack (__main__.TestCANBoundsAndErrors.test_semantic_range_errors_on_pack) ... ok
+test_semantic_range_errors_on_unpack (__main__.TestCANBoundsAndErrors.test_semantic_range_errors_on_unpack) ... ok
+test_unconstrained_reserved_bits_are_preserved (__main__.TestCANBoundsAndErrors.test_unconstrained_reserved_bits_are_preserved) ... ok
+test_all_eight_golden_pack_vectors (__main__.TestCANGolden.test_all_eight_golden_pack_vectors) ... ok
+test_all_eight_golden_unpack_vectors (__main__.TestCANGolden.test_all_eight_golden_unpack_vectors) ... ok
+test_selected_boundary_wire_bytes (__main__.TestCANGolden.test_selected_boundary_wire_bytes) ... ok
+test_c_can_pack_equals_python_and_golden (__main__.TestCNativeCrossCheck.test_c_can_pack_equals_python_and_golden) ... ok
+test_c_crc_matches_standard_vector (__main__.TestCNativeCrossCheck.test_c_crc_matches_standard_vector) ... ok
+test_c_outputs_marked_ok (__main__.TestCNativeCrossCheck.test_c_outputs_marked_ok) ... ok
+test_c_uart_pack_equals_python_and_golden (__main__.TestCNativeCrossCheck.test_c_uart_pack_equals_python_and_golden) ... ok
+test_c_vofa_equals_python_and_golden (__main__.TestCNativeCrossCheck.test_c_vofa_equals_python_and_golden) ... ok
+test_empty_and_single_bytes (__main__.TestCRC16.test_empty_and_single_bytes) ... ok
+test_invalid_byte_rejected (__main__.TestCRC16.test_invalid_byte_rejected) ... ok
+test_standard_vector_123456789 (__main__.TestCRC16.test_standard_vector_123456789) ... ok
+test_loopback_mode_runs_independently (__main__.TestLoopbackTester.test_loopback_mode_runs_independently) ... ok
+test_bad_crc_resync_to_next_valid_frame (__main__.TestUARTFraming.test_bad_crc_resync_to_next_valid_frame) ... ok
+test_bad_dlc_and_garbage_resync (__main__.TestUARTFraming.test_bad_dlc_and_garbage_resync) ... ok
+test_broken_packets_every_split_point_and_bytewise (__main__.TestUARTFraming.test_broken_packets_every_split_point_and_bytewise) ... ok
+test_feed_rejects_out_of_range_byte (__main__.TestUARTFraming.test_feed_rejects_out_of_range_byte) ... ok
+test_golden_uart_frames (__main__.TestUARTFraming.test_golden_uart_frames) ... ok
+test_noise_prefix_and_trailing_aa (__main__.TestUARTFraming.test_noise_prefix_and_trailing_aa) ... ok
+test_parser_rejects_non_11bit_id_with_valid_crc (__main__.TestUARTFraming.test_parser_rejects_non_11bit_id_with_valid_crc) ... ok
+test_sticky_frames_single_blob (__main__.TestUARTFraming.test_sticky_frames_single_blob) ... ok
+test_uart_crc_coverage_definition (__main__.TestUARTFraming.test_uart_crc_coverage_definition) ... ok
+test_uart_pack_errors_and_variable_dlc (__main__.TestUARTFraming.test_uart_pack_errors_and_variable_dlc) ... ok
+test_valid_frame_embedded_in_bad_candidate_recovers (__main__.TestUARTFraming.test_valid_frame_embedded_in_bad_candidate_recovers) ... ok
+test_exact_single_precision_and_tail (__main__.TestVOFA.test_exact_single_precision_and_tail) ... ok
+test_golden_justfloat_frame (__main__.TestVOFA.test_golden_justfloat_frame) ... ok
+test_unpack_validation (__main__.TestVOFA.test_unpack_validation) ... ok
+
+----------------------------------------------------------------------
+Ran 32 tests in 0.833s
+
+OK
