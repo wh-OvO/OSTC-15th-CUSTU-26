@@ -128,10 +128,10 @@ bsp_status_t st = bsp_board_init_all(&s_bsp); /* 失败返回首个错误码，�
 
 ### CAN1
 - 位时序校验见 `bsp_can1_validate_bitrate()`；结果 `measured_bitrate_bps=1000000`。
-- 硬件滤波器 Bank0 (32-bit mask)：`FilterIdHigh=0x2000`，`FilterMaskIdHigh=0xFE06`，低 16 位 0 → 仅 STID=0x100~0x10F 的标准数据帧进入 FIFO0；软件再复核 IDE/RTR/DLC。
+- 硬件滤波器 Bank0 (32-bit mask)：`FilterIdHigh=0x2000`，`FilterMaskIdHigh=0xFE00`，`FilterIdLow=0x0000`，`FilterMaskIdLow=0x0006` → 仅 STID=0x100~0x10F 的标准数据帧进入 FIFO0（IDE/RTR 位位于低半字）；软件再复核 IDE/RTR/DLC。
 - TX 软件队列 32 帧（2 的幂次宏 `BSP_CAN1_TX_QUEUE_LEN`）；`bsp_can1_send()` 入队后立即尝试填充空闲 Tx Mailbox，3 个邮箱全满时帧保留在软件队列并在 `HAL_CAN_TxMailboxXCompleteCallback` 自动续发；软件队列满返回 `BSP_ERR_FULL` 并累加 `tx_dropped`。
 - RX 环 64 帧（`BSP_CAN1_RX_RING_LEN`），单生产者（FIFO0 中断）单消费者（`Task_Comm_Rx` 调用 `bsp_can1_receive()`），`__atomic` acquire/release 无锁；满则丢帧计 `rx_dropped`。
-- 错误统计 EWG/EPV/BOF/RX FIFO0 overrun；`bsp_can1_is_bus_off()` 反映锁存或 HAL 错误码 BOF；`bsp_can1_recover_bus_off()` 执行 `HAL_CAN_ResetError → HAL_CAN_Start → 重新激活通知`，成功后清锁存。
+- 错误统计 EWG/EPV/BOF/RX FIFO0 overrun；`bsp_can1_is_bus_off()` 反映锁存或 HAL 错误码 BOF；`bsp_can1_recover_bus_off()` 执行 `HAL_CAN_Stop(READY) → HAL_CAN_ResetError → HAL_CAN_Start → 重新激活通知`，成功后清锁存。官方 HAL 的 Start 只接受 READY 状态，仅 ResetError 不会把 LISTENING 复位。
 
 ### UART 通信
 - USART1：DMA Circular + IDLE，RX 环 512 字节（`BSP_UART1_RX_RING_LEN`），保留 HT/TC 中断；`bsp_uart1_read()` 内部先做 DMA 位置轮询，也可在任务中周期调用 `bsp_uart1_poll()`。

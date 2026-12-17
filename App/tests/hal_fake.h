@@ -13,6 +13,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "bsp_hal_port.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -49,6 +51,8 @@ void fake_can_clear_rx(void);
 
 /** Make HAL_CAN_GetError() report Bus-Off while enabled (for CAN fault drills). */
 void fake_can_set_busoff(uint8_t active);
+/** Copy the last CAN filter programmed through HAL_CAN_ConfigFilter(). */
+uint8_t fake_can_get_last_filter(CAN_FilterTypeDef *out);
 
 /* --------------------------- SPI2 ICM-42688-P --------------------------- */
 void fake_icm_set_raw(int16_t ax, int16_t ay, int16_t az,

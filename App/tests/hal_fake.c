@@ -67,6 +67,8 @@ static size_t g_fake_can_rx_head;
 static size_t g_fake_can_rx_tail;
 static CAN_HandleTypeDef *g_fake_hcan;
 static uint8_t g_fake_busoff;
+static CAN_FilterTypeDef g_fake_can_filter;
+static uint8_t g_fake_can_filter_valid;
 
 /* -------------------------------------------------------------------------- */
 /* SPI ICM fake                                                               */
@@ -139,6 +141,8 @@ void fake_hal_init(void)
     g_fake_can_rx_tail = 0U;
     g_fake_hcan = NULL;
     g_fake_busoff = 0U;
+    memset(&g_fake_can_filter, 0, sizeof(g_fake_can_filter));
+    g_fake_can_filter_valid = 0U;
 
     memset(g_icm_regs, 0, sizeof(g_icm_regs));
     memset(g_icm_raw, 0, sizeof(g_icm_raw));
@@ -494,15 +498,31 @@ HAL_StatusTypeDef HAL_I2C_DeInit(I2C_HandleTypeDef *hi2c)
 
 HAL_StatusTypeDef HAL_CAN_Start(CAN_HandleTypeDef *hcan)
 {
-    if (hcan != NULL) {
-        g_fake_hcan = hcan;
+    if (hcan == NULL) {
+        return HAL_ERROR;
     }
-    return (hcan != NULL) ? HAL_OK : HAL_ERROR;
+    /* Mirror the official HAL guard: Start only succeeds from READY. */
+    if (hcan->State != HAL_CAN_STATE_READY) {
+        hcan->ErrorCode |= HAL_CAN_ERROR_NOT_READY;
+        return HAL_ERROR;
+    }
+    hcan->State = HAL_CAN_STATE_LISTENING;
+    hcan->ErrorCode = HAL_CAN_ERROR_NONE;
+    g_fake_hcan = hcan;
+    return HAL_OK;
 }
 
 HAL_StatusTypeDef HAL_CAN_Stop(CAN_HandleTypeDef *hcan)
 {
-    return (hcan != NULL) ? HAL_OK : HAL_ERROR;
+    if (hcan == NULL) {
+        return HAL_ERROR;
+    }
+    if (hcan->State != HAL_CAN_STATE_LISTENING) {
+        hcan->ErrorCode |= HAL_CAN_ERROR_NOT_STARTED;
+        return HAL_ERROR;
+    }
+    hcan->State = HAL_CAN_STATE_READY;
+    return HAL_OK;
 }
 
 HAL_StatusTypeDef HAL_CAN_ActivateNotification(CAN_HandleTypeDef *hcan, uint32_t ActiveITs)
@@ -517,6 +537,8 @@ HAL_StatusTypeDef HAL_CAN_ConfigFilter(CAN_HandleTypeDef *hcan, const CAN_Filter
         return HAL_ERROR;
     }
     g_fake_hcan = hcan;
+    g_fake_can_filter = *sFilterConfig;
+    g_fake_can_filter_valid = 1U;
     return HAL_OK;
 }
 
@@ -592,10 +614,13 @@ HAL_StatusTypeDef HAL_CAN_ResetError(CAN_HandleTypeDef *hcan)
     if (hcan == NULL) {
         return HAL_ERROR;
     }
-    hcan->ErrorCode = HAL_CAN_ERROR_NONE;
-    if (g_fake_busoff != 0U) {
-        return HAL_ERROR; /* bus still dominates: recovery not yet effective */
+    /* Same state guard as stm32f4xx_hal_can.c; clearing ErrorCode does not
+     * change State or peripheral mode. */
+    if ((hcan->State != HAL_CAN_STATE_READY) && (hcan->State != HAL_CAN_STATE_LISTENING)) {
+        hcan->ErrorCode |= HAL_CAN_ERROR_NOT_INITIALIZED;
+        return HAL_ERROR;
     }
+    hcan->ErrorCode = HAL_CAN_ERROR_NONE;
     return HAL_OK;
 }
 
@@ -608,6 +633,31 @@ void fake_can_clear_rx(void)
 void fake_can_set_busoff(uint8_t active)
 {
     g_fake_busoff = (active != 0U) ? 1U : 0U;
+    if (g_fake_hcan == NULL) {
+        return;
+    }
+    if (g_fake_busoff != 0U) {
+        /* Real HAL latches every observed error bit in hcan->ErrorCode and
+         * invokes the BSP error callback (which latches bus_off_latched). */
+        g_fake_hcan->ErrorCode |= HAL_CAN_ERROR_BOF;
+        if (g_fake_hcan->Instance != NULL) {
+            g_fake_hcan->Instance->ESR |= 0x4UL; /* bxCAN ESR.BOFF */
+        }
+        HAL_CAN_ErrorCallback(g_fake_hcan);
+    } else if (g_fake_hcan->Instance != NULL) {
+        /* AutoBusOff: hardware clears ESR.BOFF after recessive bits; the HAL
+         * software ErrorCode stays latched until ResetError. */
+        g_fake_hcan->Instance->ESR &= ~0x4UL;
+    }
+}
+
+uint8_t fake_can_get_last_filter(CAN_FilterTypeDef *out)
+{
+    if ((out == NULL) || (g_fake_can_filter_valid == 0U)) {
+        return 0U;
+    }
+    *out = g_fake_can_filter;
+    return 1U;
 }
 
 void fake_can_inject(uint16_t std_id, uint8_t dlc, const uint8_t data[8],

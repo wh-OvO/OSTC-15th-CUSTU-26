@@ -95,7 +95,7 @@ bsp_status_t bsp_can1_get_stats(bsp_can1_stats_t *out);
 /** @brief 1 = 总线处于 Bus-Off（锁存或 HAL 错误码含 BOF）。 */
 uint8_t bsp_can1_is_bus_off(void);
 
-/** @brief Bus-Off 恢复：HAL_CAN_ResetError + 重新 Start + 重新激活通知，成功后清除锁存。 */
+/** @brief Bus-Off 恢复：Stop(回到 READY) → ResetError → Start → 重新激活通知；成功后清除锁存。 */
 bsp_status_t bsp_can1_recover_bus_off(void);
 
 #ifdef __cplusplus

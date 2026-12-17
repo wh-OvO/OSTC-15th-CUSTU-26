@@ -15,12 +15,15 @@
 #define BSP_CAN1_TX_MASK (BSP_CAN1_TX_QUEUE_LEN - 1U)
 #define BSP_CAN1_RX_MASK (BSP_CAN1_RX_RING_LEN - 1U)
 
-/* 硬件滤波器寄存器值：STID[10:0]<<5 | EXID | IDE<<2 | RTR<<1。
- * ID   = 0x100 << 5             = 0x2000
- * MASK = (0x7F0 << 5) | 0x6     = 0xFE06（匹配 STID[10:4]，并要求 IDE=标准帧、RTR=数据帧）
- * 低 16 位不关心扩展 ID。 */
+/* 32-bit 滤波器两个半字各有固定布局（CAN_RI0R / CAN_RI1R）：
+ *   HIGH = STID[10:0]<<5 | EXID[17:15]
+ *   LOW  = EXID[14:0]<<3 | IDE<<2 | RTR<<1
+ * 因而 IDE/RTR 的 0x6 必须放在 MASK LOW，不能塞到 HIGH（那会误屏蔽 EXID）。
+ * ID_HIGH=0x100<<5=0x2000, MASK_HIGH=0x7F0<<5=0xFE00；EXID 不关心。 */
 #define BSP_CAN1_FILTER_ID_HIGH   ((uint32_t)((BSP_CAN_FILTER_ID_MIN << 5) & 0xFFFFUL))
-#define BSP_CAN1_FILTER_MASK_HIGH ((uint32_t)(((BSP_CAN_FILTER_MASK << 5) | 0x6UL) & 0xFFFFUL))
+#define BSP_CAN1_FILTER_MASK_HIGH ((uint32_t)((BSP_CAN_FILTER_MASK << 5) & 0xFFFFUL))
+#define BSP_CAN1_FILTER_ID_LOW    0x0000UL
+#define BSP_CAN1_FILTER_MASK_LOW  0x0006UL /* IDE=标准帧(bit2=0), RTR=数据帧(bit1=0) */
 
 #define BSP_CAN1_NOTIFY_ITS ( \
     CAN_IT_TX_MAILBOX_EMPTY | \
@@ -156,9 +159,9 @@ bsp_status_t bsp_can1_init(const bsp_handles_t *handles)
 
     memset(&filter, 0, sizeof(filter));
     filter.FilterIdHigh = (uint32_t)BSP_CAN1_FILTER_ID_HIGH;
-    filter.FilterIdLow = 0U;
+    filter.FilterIdLow = (uint32_t)BSP_CAN1_FILTER_ID_LOW;
     filter.FilterMaskIdHigh = (uint32_t)BSP_CAN1_FILTER_MASK_HIGH;
-    filter.FilterMaskIdLow = 0U;
+    filter.FilterMaskIdLow = (uint32_t)BSP_CAN1_FILTER_MASK_LOW;
     filter.FilterFIFOAssignment = CAN_FILTER_FIFO0;
     filter.FilterBank = BSP_CAN_FILTER_BANK;
     filter.FilterMode = CAN_FILTERMODE_IDMASK;
@@ -288,7 +291,8 @@ uint8_t bsp_can1_is_bus_off(void)
     }
     irq = bsp_enter_critical();
     if ((g_can_stats.bus_off_latched != 0U) ||
-        ((HAL_CAN_GetError(g_can_hcan) & HAL_CAN_ERROR_BOF) != 0U)) {
+        ((HAL_CAN_GetError(g_can_hcan) & HAL_CAN_ERROR_BOF) != 0U) ||
+        (__HAL_CAN_GET_FLAG(g_can_hcan, CAN_FLAG_BOF) != 0U)) {
         bus_off = 1U;
     }
     bsp_exit_critical(irq);
@@ -299,25 +303,48 @@ bsp_status_t bsp_can1_recover_bus_off(void)
 {
     bsp_irq_state_t irq;
     HAL_StatusTypeDef hal;
+    CAN_HandleTypeDef *hcan = g_can_hcan;
 
-    if (g_can_hcan == NULL) {
+    if (hcan == NULL) {
         return BSP_ERR_NOT_INIT;
     }
+
+    /* HAL_CAN_ResetError only clears hcan->ErrorCode; it does NOT move a
+     * LISTENING handle back to READY. HAL_CAN_Start() therefore returns
+     * HAL_ERROR (NOT_READY) unless we first Stop -> READY. Keep the
+     * blocking HAL calls outside PRIMASK so TIM6/SysTick can advance their
+     * timeout loops and motor/safety IRQs are not masked for milliseconds. */
+    if (hcan->State == HAL_CAN_STATE_LISTENING) {
+        hal = HAL_CAN_Stop(hcan);
+    } else if (hcan->State == HAL_CAN_STATE_READY) {
+        hal = HAL_OK;
+    } else {
+        hal = HAL_ERROR;
+    }
+    if (hal == HAL_OK) {
+        hal = HAL_CAN_ResetError(hcan);
+    }
+    if (hal == HAL_OK) {
+        hal = HAL_CAN_Start(hcan);
+    }
+    if (hal == HAL_OK) {
+        hal = HAL_CAN_ActivateNotification(hcan, (uint32_t)BSP_CAN1_NOTIFY_ITS);
+    }
+
     irq = bsp_enter_critical();
-    hal = HAL_CAN_ResetError(g_can_hcan);
     if (hal == HAL_OK) {
-        hal = HAL_CAN_Start(g_can_hcan);
-    }
-    if (hal == HAL_OK) {
-        hal = HAL_CAN_ActivateNotification(g_can_hcan, (uint32_t)BSP_CAN1_NOTIFY_ITS);
-    }
-    if (hal == HAL_OK) {
-        g_can_stats.bus_off_latched = 0U;
-        bsp_exit_critical(irq);
-        return BSP_OK;
+        /* HAL_CAN_Start() clears hcan->ErrorCode; do not trust that alone.
+         * Keep the BSP latch while bxCAN still reports ESR.BOFF so the
+         * caller retries instead of declaring a false recovery. */
+        if ((HAL_CAN_GetError(hcan) & HAL_CAN_ERROR_BOF) != 0U ||
+            (__HAL_CAN_GET_FLAG(hcan, CAN_FLAG_BOF) != 0U)) {
+            hal = HAL_ERROR;
+        } else {
+            g_can_stats.bus_off_latched = 0U;
+        }
     }
     bsp_exit_critical(irq);
-    return BSP_ERR_HAL;
+    return (hal == HAL_OK) ? BSP_OK : BSP_ERR_HAL;
 }
 
 /* ------------------------------- HAL 回调 ------------------------------- */

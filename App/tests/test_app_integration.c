@@ -160,6 +160,9 @@ static void setup_peripherals(void)
     hcan1.Init.SyncJumpWidth = CAN_SJW_1TQ;
     hcan1.Init.TimeSeg1 = CAN_BS1_11TQ;
     hcan1.Init.TimeSeg2 = CAN_BS2_2TQ;
+    /* CubeMX MX_CAN1_Init() leaves the handle READY before our BSP starts it. */
+    hcan1.State = HAL_CAN_STATE_READY;
+    hcan1.ErrorCode = HAL_CAN_ERROR_NONE;
 
     hi2c1.Instance = I2C1;
 
@@ -1937,6 +1940,98 @@ static void test10_safety_hardening_regressions(void)
 }
 
 /* ========================================================================== */
+/* T11: CAN filter contract + realistic Bus-Off recovery state transitions     */
+/* ========================================================================== */
+
+static void test11_can_filter_and_busoff_recovery(void)
+{
+    CAN_FilterTypeDef flt;
+    uint32_t failures_before;
+
+    group_begin("T11 CAN hardware filter contract & Bus-Off recovery/re-arm");
+
+    setup_peripherals();
+    sim_wheels_reset();
+    set_now(0U);
+    g_auto_hb = 0U;
+    g_auto_cmd_vel = 0U;
+    g_hb_cnt = 0U;
+    CHECK(App_Init(&g_handles) == APP_OK);
+
+    /* Register-level contract for 32-bit mask mode:
+     * FilterIdHigh = STID<<5, FilterMaskIdHigh = 0x7F0<<5;
+     * IDE(bit2)/RTR(bit1) live in the LOW halfword (CAN_RI0R layout). */
+    memset(&flt, 0, sizeof(flt));
+    CHECK(fake_can_get_last_filter(&flt) == 1U);
+    CHECK(flt.FilterBank == BSP_CAN_FILTER_BANK);
+    CHECK(flt.FilterMode == CAN_FILTERMODE_IDMASK);
+    CHECK(flt.FilterScale == CAN_FILTERSCALE_32BIT);
+    CHECK(flt.FilterIdHigh == 0x2000U);
+    CHECK(flt.FilterMaskIdHigh == 0xFE00U);
+    CHECK(flt.FilterIdLow == 0x0000U);
+    CHECK(flt.FilterMaskIdLow == 0x0006U);
+
+    inject_battery_mv(12000U);
+    app_task_safety_step(0U);
+    host_send_103(0, 100U, 18U, 0U, 1U);
+    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 2U);
+    app_task_comm_rx_step(0U);
+    app_task_safety_step(0U);
+    app_task_control_step(0U);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    CHECK(all_motors_driving_positive() != 0);
+
+    /* Bus-Off while driving: latch CAN_ERR, brake immediately, retry limited. */
+    fake_can_set_busoff(1U);
+    app_task_safety_step(0U);
+    app_task_control_step(0U); /* publish inactive snapshot on the next control tick */
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
+    CHECK((g_bb.safety.fault_bits & PROTO_FAULT_CAN_ERR) != 0U);
+    CHECK(g_bb.health.can_busoff_events == 1U);
+    CHECK(g_bb.health.can_bus_off == 1U);
+    CHECK(g_bb.health.can_recovery_attempts == 1U);
+    CHECK(g_bb.health.can_recovery_failures == 1U);
+    CHECK(g_bb.health.can_recovery_successes == 0U);
+    CHECK(g_bb.motion.control_active == 0U);
+    CHECK(all_motors_braked() != 0);
+    failures_before = g_bb.health.can_recovery_failures;
+
+    /* Keep link alive; after the bus releases, the 100 ms retry must run
+     * Stop->ResetError->Start and make health reflect the physical recovery. */
+    fake_can_set_busoff(0U);
+    g_auto_hb = 1U;
+    pump_until(130U);
+    g_auto_hb = 0U;
+    refresh();
+    CHECK(g_bb.health.can_busoff_events == 1U);
+    CHECK(g_bb.health.can_recovery_attempts == 2U);
+    CHECK(g_bb.health.can_recovery_successes == 1U);
+    CHECK(g_bb.health.can_recovery_failures == failures_before);
+    CHECK(g_bb.health.can_bus_off == 0U);
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
+    CHECK((g_bb.safety.fault_bits & PROTO_FAULT_CAN_ERR) != 0U);
+    CHECK(all_motors_braked() != 0);
+
+    /* Latch is sticky: explicit fresh CLEAR_FAULT then a new ENABLE re-arms. */
+    host_send_103(0, 100U, 18U, (uint8_t)PROTO_CMD_FLAG_CLEAR_FAULT, 3U);
+    app_task_comm_rx_step(g_now);
+    app_task_safety_step(g_now);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
+    CHECK(g_bb.safety.fault_bits == 0U);
+    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 4U);
+    app_task_comm_rx_step(g_now);
+    app_task_safety_step(g_now);
+    app_task_control_step(g_now);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    CHECK(all_motors_driving_positive() != 0);
+    group_end("T11 CAN hardware filter contract & Bus-Off recovery/re-arm");
+}
+
+/* ========================================================================== */
 /* main                                                                       */
 /* ========================================================================== */
 
@@ -1963,6 +2058,7 @@ int main(void)
 #endif
     test09_dwt_diag();
     test10_safety_hardening_regressions();
+    test11_can_filter_and_busoff_recovery();
 
     printf("------------------------------------------------------------\n");
     printf("SUMMARY: groups=%u passed=%u failed_groups=%u checks=%u failed_checks=%u\n",

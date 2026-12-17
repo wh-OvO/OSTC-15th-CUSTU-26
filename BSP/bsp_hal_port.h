@@ -542,6 +542,16 @@ extern CAN_TypeDef bsp_stub_can1;
 #define HAL_CAN_ERROR_CRC      0x00000100U
 #define HAL_CAN_ERROR_RX_FOV0  0x00000200U
 #define HAL_CAN_ERROR_RX_FOV1  0x00000400U
+#define HAL_CAN_ERROR_NOT_INITIALIZED 0x00040000U
+#define HAL_CAN_ERROR_NOT_READY       0x00080000U
+#define HAL_CAN_ERROR_NOT_STARTED     0x00100000U
+#define HAL_CAN_STATE_READY           0x01U
+#define HAL_CAN_STATE_LISTENING       0x02U
+/* bxCAN ESR.BOFF=bit2; official CAN_FLAG_BOF encodes 0x302 (section ESR). */
+#define CAN_FLAG_BOF                  0x00000302U
+#define __HAL_CAN_GET_FLAG(__HANDLE__, __FLAG__) \
+    (((((__FLAG__) >> 8U) == 3U) && \
+      ((((__HANDLE__)->Instance->ESR) & (1UL << ((__FLAG__) & 0x1FU))) != 0U)) ? 1U : 0U)
 
 HAL_StatusTypeDef HAL_CAN_Start(CAN_HandleTypeDef *hcan);
 HAL_StatusTypeDef HAL_CAN_Stop(CAN_HandleTypeDef *hcan);
