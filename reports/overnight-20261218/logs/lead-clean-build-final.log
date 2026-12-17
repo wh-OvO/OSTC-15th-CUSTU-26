@@ -1,0 +1,92 @@
+Fresh configure+build post-verifier-fix 2026-12-18T05:23:15.0591656+08:00
+Source=C:\Users\Lenovo\Desktop\elec_control\2027光设大赛赛题一智能象棋对抗赛\电控
+BinaryDir=C:\Users\Lenovo\AppData\Local\Temp\chess_overnight_clean_final
+-- The C compiler identification is GNU 14.3.1
+-- The ASM compiler identification is GNU
+-- Found assembler: D:/STM32CubeCLT_1.22.0/GNU-tools-for-STM32/bin/arm-none-eabi-gcc.exe
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: D:/STM32CubeCLT_1.22.0/GNU-tools-for-STM32/bin/arm-none-eabi-gcc.exe - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- The CXX compiler identification is GNU 14.3.1
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: D:/STM32CubeCLT_1.22.0/GNU-tools-for-STM32/bin/arm-none-eabi-c++.exe - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+Build type: Debug
+-- [chess_app] FreeRTOS kernel: C:/Users/Lenovo/STM32Cube/Repository/STM32Cube_FW_F4_V1.28.3/Middlewares/Third_Party/FreeRTOS/Source
+-- [chess_app] attached to CubeMX firmware target 'f407vet6' IMU=WIT_UART layout=TOP_X VOFA=1
+-- Configuring done (1.4s)
+-- Generating done (0.1s)
+-- Build files have been written to: C:/Users/Lenovo/AppData/Local/Temp/chess_overnight_clean_final
+[1/63] Building C object firmware/CMakeFiles/f407vet6.dir/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_ll_adc.c.obj
+[2/63] Building ASM object firmware/CMakeFiles/f407vet6.dir/startup_stm32f407xx.s.obj
+[3/63] Building C object firmware/CMakeFiles/chess_protocol.dir/__/Protocol/protocol_crc16.c.obj
+[4/63] Building C object firmware/CMakeFiles/chess_protocol.dir/__/Protocol/protocol_can.c.obj
+[5/63] Building C object firmware/CMakeFiles/chess_protocol.dir/__/Protocol/protocol_vofa.c.obj
+[6/63] Building C object firmware/CMakeFiles/chess_protocol.dir/__/Protocol/protocol_uart.c.obj
+[7/63] Building C object firmware/CMakeFiles/f407vet6.dir/Core/Src/sysmem.c.obj
+[8/63] Building C object firmware/CMakeFiles/chess_control.dir/__/Control/kinematics/mecanum_kinematics.c.obj
+[9/63] Building C object firmware/CMakeFiles/f407vet6.dir/Core/Src/syscalls.c.obj
+[10/63] Building C object firmware/CMakeFiles/chess_control.dir/__/Control/pid/pid_controller.c.obj
+[11/63] Building C object firmware/CMakeFiles/f407vet6.dir/Core/Src/stm32f4xx_hal_timebase_tim.c.obj
+[12/63] Building C object firmware/CMakeFiles/chess_control.dir/__/Control/estimator/attitude_mahony.c.obj
+[13/63] Building C object firmware/CMakeFiles/f407vet6.dir/Core/Src/stm32f4xx_it.c.obj
+[14/63] Building C object firmware/CMakeFiles/chess_control.dir/__/Control/pid/cascade_chassis_ctrl.c.obj
+[15/63] Building C object firmware/CMakeFiles/f407vet6.dir/Core/Src/stm32f4xx_hal_msp.c.obj
+[16/63] Building C object firmware/CMakeFiles/f407vet6.dir/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_adc.c.obj
+[17/63] Building C object firmware/CMakeFiles/f407vet6.dir/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_adc_ex.c.obj
+[18/63] Building C object firmware/CMakeFiles/f407vet6.dir/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_rcc_ex.c.obj
+[19/63] Building C object firmware/CMakeFiles/f407vet6.dir/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_rcc.c.obj
+[20/63] Building C object firmware/CMakeFiles/f407vet6.dir/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_flash_ramfunc.c.obj
+[21/63] Building C object firmware/CMakeFiles/f407vet6.dir/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_flash_ex.c.obj
+[22/63] Building C object firmware/CMakeFiles/f407vet6.dir/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_flash.c.obj
+[23/63] Building C object firmware/CMakeFiles/f407vet6.dir/Core/Src/main.c.obj
+[24/63] Building C object firmware/CMakeFiles/f407vet6.dir/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_pwr.c.obj
+[25/63] Building C object firmware/CMakeFiles/f407vet6.dir/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_gpio.c.obj
+[26/63] Building C object firmware/CMakeFiles/f407vet6.dir/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_pwr_ex.c.obj
+[27/63] Building C object firmware/CMakeFiles/f407vet6.dir/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_dma.c.obj
+[28/63] Building C object firmware/CMakeFiles/f407vet6.dir/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal.c.obj
+[29/63] Building C object firmware/CMakeFiles/f407vet6.dir/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_dma_ex.c.obj
+[30/63] Building C object firmware/CMakeFiles/f407vet6.dir/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_i2c_ex.c.obj
+[31/63] Building C object firmware/CMakeFiles/f407vet6.dir/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_exti.c.obj
+[32/63] Building C object firmware/CMakeFiles/f407vet6.dir/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_cortex.c.obj
+[33/63] Building C object firmware/CMakeFiles/f407vet6.dir/Core/Src/system_stm32f4xx.c.obj
+[34/63] Building C object firmware/CMakeFiles/f407vet6.dir/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_can.c.obj
+[35/63] Building C object firmware/CMakeFiles/f407vet6.dir/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_tim_ex.c.obj
+[36/63] Building C object firmware/CMakeFiles/f407vet6.dir/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_spi.c.obj
+[37/63] Building C object firmware/CMakeFiles/f407vet6.dir/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_uart.c.obj
+[38/63] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/bsp_hal_port.c.obj
+[39/63] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/bsp_hal_stub.c.obj
+[40/63] Building C object firmware/CMakeFiles/chess_freertos.dir/C_/Users/Lenovo/STM32Cube/Repository/STM32Cube_FW_F4_V1.28.3/Middlewares/Third_Party/FreeRTOS/Source/list.c.obj
+[41/63] Building C object firmware/CMakeFiles/chess_freertos.dir/C_/Users/Lenovo/STM32Cube/Repository/STM32Cube_FW_F4_V1.28.3/Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F/port.c.obj
+[42/63] Building C object firmware/CMakeFiles/chess_freertos.dir/C_/Users/Lenovo/STM32Cube/Repository/STM32Cube_FW_F4_V1.28.3/Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.c.obj
+[43/63] Building C object firmware/CMakeFiles/f407vet6.dir/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_tim.c.obj
+[44/63] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/bsp_board.c.obj
+[45/63] Building C object firmware/CMakeFiles/chess_freertos.dir/C_/Users/Lenovo/STM32Cube/Repository/STM32Cube_FW_F4_V1.28.3/Middlewares/Third_Party/FreeRTOS/Source/queue.c.obj
+[46/63] Building C object firmware/CMakeFiles/chess_freertos.dir/C_/Users/Lenovo/STM32Cube/Repository/STM32Cube_FW_F4_V1.28.3/Middlewares/Third_Party/FreeRTOS/Source/tasks.c.obj
+[47/63] Building C object firmware/CMakeFiles/f407vet6.dir/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_i2c.c.obj
+[48/63] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/comm_hal/bsp_can1.c.obj
+[49/63] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/encoder/bsp_encoder.c.obj
+[50/63] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/imu/bsp_imu.c.obj
+[51/63] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/comm_hal/bsp_uart_comm.c.obj
+[52/63] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/hmi/bsp_hmi.c.obj
+[53/63] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/diag/bsp_dwt_diag.c.obj
+[54/63] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/hmi/bsp_i2c_recovery.c.obj
+[55/63] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/motor_driver/bsp_motor_at8236.c.obj
+[56/63] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/imu/bsp_imu_spi2_raw.c.obj
+[57/63] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/imu/bsp_imu_wit_uart.c.obj
+[58/63] Building C object firmware/CMakeFiles/chess_bsp.dir/__/BSP/power_adc/bsp_power_adc.c.obj
+[59/63] Building C object firmware/CMakeFiles/chess_app.dir/__/App/app_safety_fsm.c.obj
+[60/63] Building C object firmware/CMakeFiles/chess_app.dir/__/App/app_entry.c.obj
+[61/63] Building C object firmware/CMakeFiles/chess_app.dir/__/App/app_shared_state.c.obj
+[62/63] Building C object firmware/CMakeFiles/chess_app.dir/__/App/app_tasks.c.obj
+[63/63] Linking C executable firmware\f407vet6.elf; Generating f407vet6.bin and f407vet6.hex; Firmware memory usage (arm-none-eabi-size)
+Memory region         Used Size  Region Size  %age Used
+             RAM:       61208 B       128 KB     46.70%
+          CCMRAM:           0 B        64 KB      0.00%
+           FLASH:      110788 B       512 KB     21.13%
+   text	   data	    bss	    dec	    hex	filename
+ 110668	    112	  61104	 171884	  29f6c	C:/Users/Lenovo/AppData/Local/Temp/chess_overnight_clean_final/firmware/f407vet6.elf

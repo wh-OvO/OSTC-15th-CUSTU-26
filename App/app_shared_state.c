@@ -59,9 +59,11 @@ static uint8_t cmd_base_vel_is_canonical_stop(const proto_cmd_base_vel_t *cmd)
 
 static uint8_t cmd_base_vel_is_pure_enable(const proto_cmd_base_vel_t *cmd)
 {
+    /* Exactly ENABLE, zero speeds: no YAW_LOCK/PUSH_TORQUE_LIM/other bits.
+     * Allowing YAW_LOCK here would let the stale 0x103 heading target drive
+     * the wheels during what must be a zero-demand arming handshake. */
     return ((cmd->vx_mm_s == 0) && (cmd->vy_mm_s == 0) && (cmd->wz_mrad_s == 0) &&
-            ((cmd->ctrl_flags & (uint8_t)PROTO_CTRL_ENABLE) != 0U) &&
-            ((cmd->ctrl_flags & (uint8_t)PROTO_CTRL_SOFT_ESTOP) == 0U)) ? 1U : 0U;
+            (cmd->ctrl_flags == (uint8_t)PROTO_CTRL_ENABLE)) ? 1U : 0U;
 }
 
 void app_shared_begin_rx_batch(void)
@@ -151,9 +153,10 @@ void app_shared_apply_cmd_base_vel(const proto_cmd_base_vel_t *cmd, uint32_t rx_
 
     /* ENABLE=1 frame. */
     if (g_shared.host.stop_latched != 0U) {
-        /* Disarmed: only a pure-ENABLE handshake (all three speeds zero, no
-         * SOFT_ESTOP) from a strictly later batch may arm, and it arms at zero
-         * demand. Old/replayed ENABLE+velocity frames are heartbeat-only. */
+        /* Disarmed: only a pure-ENABLE handshake (all three speeds zero and
+         * ctrl_flags exactly ENABLE) from a strictly later batch may arm, and
+         * it arms at zero demand. Old/replayed ENABLE+velocity frames and
+         * ENABLE|YAW_LOCK frames are heartbeat-only. */
         if ((cmd_base_vel_is_pure_enable(cmd) != 0U) &&
             (g_shared.host.rx_batch_id != g_shared.host.stop_batch_id)) {
             host_store_zeroed_cmd_locked(cmd, cmd->ctrl_flags);

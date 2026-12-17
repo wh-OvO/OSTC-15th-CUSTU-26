@@ -1,0 +1,102 @@
+# verifier-alt independent verification log (2026-12-18, Asia/Shanghai)
+# Reviewer did not edit business code/tests/config and made no git writes.
+# HEAD moved during the audit: 45343d8 -> 3826b4c -> 0a227ab. Code tree checked:
+#   git diff --stat 6a4534b..HEAD -- App Control BSP f407vet6 Protocol  => empty
+#   git diff --stat 3826b4c..HEAD                                       => only lead-clean-build.log
+
+[git baseline]
+$ git log --oneline -6
+0a227ab test(build): record clean out-of-tree firmware configure and link
+3826b4c docs(safety): align F4 evaluation errata with landed safety hardening
+45343d8 test(tools): add one-command verification gate and final lead evidence
+6a4534b docs(safety): record overnight safety-hardening evidence and report
+773c34c fix(safety): latch stops across batches and brake on confirmed stall
+b7d5349 feat(tuning): add offline wheel-speed analysis prototype and toolchain survey
+
+$ git status --short
+(empty before this log/report were written)
+
+[1] pwsh -NoProfile -File Tools/verify_all.ps1 -LogDir %TEMP%\verifier-alt-logs
+EXIT=0
+01_firmware_build              ExitCode 0 PASS  (ninja: no work to do; incremental dir already at 773c34c outputs)
+02_control_host_tests          ExitCode 0 PASS  (checks=525 failures=0 (pre-Mahony failures=0); ALL TESTS PASS)
+03_app_integration_wit         ExitCode 0 PASS  (SUMMARY: groups=13 passed=13 failed_groups=0 checks=733 failed_checks=0; RESULT: PASS)
+    T01=49 T02=90 T03=48 T04=30 T05=25 T06=85 T07=96 T08=24 T09=34 T10=60 T11=35 T12=86 T13=71, every failed=0
+04_app_integration_spi2        ExitCode 0 PASS  (SUMMARY: groups=13 passed=13 failed_groups=0 checks=759 failed_checks=0; RESULT: PASS)
+    T01=49 T02=89 T03=48 T04=30 T05=25 T06=85 T07=96 T08=51 T09=34 T10=60 T11=35 T12=86 T13=71, every failed=0
+05_protocol_python_tests       ExitCode 0 PASS  (Ran 32 tests in 0.908s; OK)
+06_mock_loopback               ExitCode 0 PASS  ([PASS] 离线闭环通过：合法帧 172，CRC 错 0，丢弃字节 0; 0x201=61,0x202=61,0x203=31,0x204=19)
+07_arm_stub_wit_configure      ExitCode 0 PASS
+08_arm_stub_wit_build          ExitCode 0 PASS  (ninja: no work to do)
+09_arm_stub_spi2_configure     ExitCode 0 PASS
+10_arm_stub_spi2_build         ExitCode 0 PASS  (ninja: no work to do)
+11_tuning_unit_tests           ExitCode 0 PASS  (Ran 17 tests in 1.071s; OK)
+ALL GATES PASSED
+
+[2] Independent clean out-of-tree firmware build (NOT relying on repo build cache)
+# %TEMP%\verifier-alt-fwbuild configured from source with same cache vars as preset:
+#   APP_MECANUM_LAYOUT=TOP_X APP_ENABLE_VOFA_STREAM=ON APP_ENABLE_I2C_RECOVERY_CHECK=ON
+#   APP_ENABLE_UART1_BACKUP=ON APP_IMU_BACKEND=WIT_UART USE_HAL_DRIVER=1 USE_FREERTOS=1
+#   APP_BUILD_STUB_ARCHIVE=OFF APP_BUILD_FIRMWARE_EXE=ON
+CONFIGURE_EXIT=0
+BUILD_EXIT=0
+WARN_ERROR_COUNT=0
+COMPILE_LINES=62 ; [63/63] Linking C executable firmware\f407vet6.elf
+Memory region         Used Size  Region Size  %age Used
+             RAM:       61208 B       128 KB     46.70%
+          CCMRAM:           0 B        64 KB      0.00%
+           FLASH:      110804 B       512 KB     21.13%
+   text    data     bss     dec     hex filename
+ 110684     112   61104  171900   29f7c f407vet6.elf
+
+[3] Fresh-ELF fault-handler disassembly (arm-none-eabi-objdump -d)
+08000c86 <HardFault_Handler>:
+   8000c86: push {r3, lr}
+   8000c88: bl   80185b8 <bsp_motor_brake_all>
+   8000c8c: b.n  8000c8c <HardFault_Handler+0x6>
+08000c8e <MemManage_Handler>: bl 80185b8 <bsp_motor_brake_all> ; then self-loop
+08000c96 <BusFault_Handler>:  bl 80185b8 <bsp_motor_brake_all> ; then self-loop
+08000c9e <UsageFault_Handler>: bl 80185b8 <bsp_motor_brake_all> ; then self-loop
+
+[4] Adversarial probe: integration sources copied to %TEMP%\verifier-alt-probe,
+    original test main renamed, appended probe main compiled with the same clang-cl
+    /TC /std:c11 /W4 /WX /O2 flags and the same real App/Control/BSP/Protocol +
+    hal_fake.c. No repository file changed. Exit 42 is the probe's own "defect
+    reproduced" code (nonzero PWM in ARMED_RUN after this handshake). Temp tree deleted.
+
+COMPILE_EXIT=0
+PROBE App_Init=0
+[after plain pure-ENABLE handshake] fsm=2 stop_latched=0 enable=1 flags=0x01 vx=0 target_yaw=1570 motion.control_active=0
+   wheel0 rpm_target=0.000 pwm_out=0.000 pwm_duty=0.0000 stall_mask=0x00 stall_latched=0
+[after STOP flags=0] fsm=1 stop_latched=1 enable=0 flags=0x00 vx=0 target_yaw=1570 motion.control_active=0
+   wheel0 rpm_target=0.000 pwm_out=0.000 pwm_duty=0.0000 stall_mask=0x00 stall_latched=0
+[after ENABLE|YAW_LOCK handshake same safety tick] fsm=2 stop_latched=0 enable=1 flags=0x03 vx=0 target_yaw=1570 motion.control_active=0
+   wheel0 rpm_target=0.000 pwm_out=0.000 pwm_duty=0.0000 stall_mask=0x00 stall_latched=0
+tick t=15 active=1 rpm_t[0]=-1.88 [1]=1.88 pwm[0]=-0.866 duty[0]=-0.0087 flags=0x03 fs=2 stop=0
+tick t=20 active=1 rpm_t[0]=-1.88 [1]=1.88 pwm[0]=-0.979 duty[0]=-0.0098 flags=0x03 fs=2 stop=0
+tick t=25 active=1 rpm_t[0]=-3.76 [1]=3.76 pwm[0]=-5.958 duty[0]=-0.0596 flags=0x03 fs=2 stop=0
+tick t=30 active=1 rpm_t[0]=-3.76 [1]=3.76 pwm[0]=-6.184 duty[0]=-0.0618 flags=0x03 fs=2 stop=0
+tick t=35 active=1 rpm_t[0]=-5.65 [1]=5.65 pwm[0]=-3.094 duty[0]=-0.0309 flags=0x03 fs=2 stop=0
+tick t=40 active=1 rpm_t[0]=-5.65 [1]=5.65 pwm[0]=-7.069 duty[0]=-0.0707 flags=0x03 fs=2 stop=0
+tick t=45 active=1 rpm_t[0]=-7.53 [1]=7.53 pwm[0]=-4.092 duty[0]=-0.0409 flags=0x03 fs=2 stop=0
+tick t=50 active=1 rpm_t[0]=-7.53 [1]=7.53 pwm[0]=-8.180 duty[0]=-0.0818 flags=0x03 fs=2 stop=0
+tick t=55 active=1 rpm_t[0]=-9.41 [1]=9.41 pwm[0]=-5.316 duty[0]=-0.0532 flags=0x03 fs=2 stop=0
+tick t=60 active=1 rpm_t[0]=-9.41 [1]=9.41 pwm[0]=-5.335 duty[0]=-0.0533 flags=0x03 fs=2 stop=0
+tick t=65 active=1 rpm_t[0]=-11.29 [1]=11.29 pwm[0]=-6.220 duty[0]=-0.0622 flags=0x03 fs=2 stop=0
+tick t=70 active=1 rpm_t[0]=-11.29 [1]=11.29 pwm[0]=-6.352 duty[0]=-0.0635 flags=0x03 fs=2 stop=0
+[final] fsm=2 stop_latched=0 enable=1 flags=0x03 vx=0 target_yaw=1570 motion.control_active=1
+   wheel0 rpm_target=-11.294 pwm_out=-6.352 pwm_duty=-0.0635 stall_mask=0x00 stall_latched=0
+   wheel1 rpm_target=11.294 pwm_out=6.352 pwm_duty=0.0635 stall_mask=0x00 stall_latched=0
+   wheel2 rpm_target=-11.294 pwm_out=-6.352 pwm_duty=-0.0635 stall_mask=0x00 stall_latched=0
+   wheel3 rpm_target=11.294 pwm_out=6.352 pwm_duty=0.0635 stall_mask=0x00 stall_latched=0
+PROBE_RESULT nonzero_pwm_ticks=12 fsm=2 enable_bits=0x03 all_zero_speeds=1
+PROBE_EXIT=42
+
+[5] Build options actually present
+cmake/user_app.cmake:29  option(APP_ENABLE_UART1_BACKUP "Parse USART1 binary backup frames in Task_Comm_Rx" ON)
+build/arm-cubemx-debug/CMakeCache.txt: APP_ENABLE_UART1_BACKUP:BOOL=ON
+App/app_config.h:113  #define APP_CMD_VEL_TIMEOUT_MS 250U
+
+[6] Cleanup
+Removed %TEMP%\verifier-alt-logs, %TEMP%\verifier-alt-probe, %TEMP%\verifier-alt-fwbuild.
+No %TEMP%\verifier-alt* directories remain. Only this log and 09-independent-verifier.md were written.

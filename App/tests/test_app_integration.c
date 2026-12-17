@@ -2006,7 +2006,9 @@ static void test10_safety_hardening_regressions(void)
     set_now(g_now + 5U);
     app_task_safety_step(g_now);
     host_send_103(0, 100U, 18U, 0U, 30U);
-    host_send_101(0, 0, 0, (uint8_t)(PROTO_CTRL_ENABLE | PROTO_CTRL_PUSH_TORQUE_LIM), 31U);
+    /* Arming handshake must be exactly ENABLE, zero speeds; PUSH mode applies
+     * on the later motion batch, not on the zero-demand arming frame. */
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 31U);
     app_task_comm_rx_step(g_now);
     app_task_safety_step(g_now);
     refresh();
@@ -2423,7 +2425,25 @@ static void test12_safety_latch_hardening(void)
     CHECK((g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_ENABLE) == 0U);
     CHECK(g_bb.host.cmd_base_vel.vx_mm_s == 0);
 
-    /* Fresh explicit enable handshake arms at zero demand. */
+    /* A zero-speed ENABLE|YAW_LOCK frame is NOT a pure handshake: with a
+     * stale nonzero 0x103 target_yaw it would engage the heading loop and
+     * drive the wheels in the same batch that is supposed to prove a safe
+     * zero-demand re-arm. It must leave the stop latch intact and brake. */
+    host_send_101(0, 0, 0, (uint8_t)(PROTO_CTRL_ENABLE | PROTO_CTRL_YAW_LOCK), 0xFEU);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
+    CHECK(g_bb.host.stop_latched != 0U);
+    CHECK(g_bb.host.cmd_base_vel.ctrl_flags == 0U);
+    CHECK(g_bb.motion.control_active == 0U);
+    CHECK(all_motors_braked() != 0);
+    pump_until(g_now + 20U);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
+    CHECK(g_bb.motion.control_active == 0U);
+    CHECK(all_motors_driving_positive() == 0);
+    CHECK(all_motors_braked() != 0);
+
+    /* Fresh explicit enable handshake (exact ENABLE only) arms at zero demand. */
     host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 26U);
     safety_test_cycle();
     CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);

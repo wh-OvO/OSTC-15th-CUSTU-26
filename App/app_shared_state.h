@@ -46,7 +46,7 @@ typedef struct {
                                           * cleared ONLY by a canonical stop (three speeds 0, flags 0) in a LATER batch */
     uint8_t soft_estop_pending;          /* soft-e-stop fault evidence not yet acknowledged by Task_Safety */
     uint8_t stop_latched;                /* disarmed latch: set by STOP/SOFT_ESTOP/CLEAR/timeout/fault/stall;
-                                          * cleared ONLY by a pure-ENABLE 0x101 (ENABLE=1, all speeds 0, no SOFT_ESTOP)
+ * cleared ONLY by a pure-ENABLE 0x101 (ctrl_flags==ENABLE exactly, all speeds 0)
                                           * received in a LATER batch than the disarm event */
     uint8_t stall_latched_mask;          /* persistent confirmed-stall wheel latch (PROTO_STALL_* bits);
                                           * cleared ONLY by an accepted CLEAR_FAULT */

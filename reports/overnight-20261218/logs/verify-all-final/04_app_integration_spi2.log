@@ -1,0 +1,32 @@
+============================================================
+ Chess robot App integration test | APP_IMU_BACKEND=SPI2_ICM42688 (id=2)
+============================================================
+[ RUN  ] T01 power-on BOOT_CHECK -> SAFE_IDLE, PA15 high, motors braked
+[ PASS ] T01 power-on BOOT_CHECK -> SAFE_IDLE                       checks=49 failed=0
+[ RUN  ] T02 HMI keys/team, invalid frames, ARM + 0x201..0x204 telemetry
+[ PASS ] T02 HMI keys/team, invalid frames, ARM + 0x201..0x204 telemetry checks=89 failed=0
+[ RUN  ] T03 0x102 REL/ABS, 0x103 YAW_LOCK/RESET_ODOM, odom corrections
+[ PASS ] T03 0x102 REL/ABS, 0x103 YAW_LOCK/RESET_ODOM, odom corrections checks=48 failed=0
+[ RUN  ] T04 heartbeat: 300 ms OK, 301 ms -> HB_TIMEOUT + brake + immediate 0x204
+[ PASS ] T04 heartbeat: 300 ms OK, 301 ms -> HB_TIMEOUT + brake + immediate 0x204 checks=30 failed=0
+[ RUN  ] T05 latched fault: ENABLE alone ignored; fresh HB + CLEAR_FAULT -> SAFE_IDLE
+[ PASS ] T05 latched fault: ENABLE alone ignored; fresh HB + CLEAR_FAULT -> SAFE_IDLE checks=25 failed=0
+[ RUN  ] T06 single-wheel FR stall -> STALL_PROTECT active brake + revoke + latch + clear
+[ PASS ] T06 single-wheel FR stall -> STALL_PROTECT active brake + revoke + latch + clear checks=85 failed=0
+[ RUN  ] T07 hw PE0 / sw SOFT_ESTOP / 3S undervoltage: brake, latch, hysteresis, clear
+[ PASS ] T07 hw PE0 / sw SOFT_ESTOP / 3S undervoltage: brake, latch, hysteresis, clear checks=96 failed=0
+[ RUN  ] T08 SPI2 ICM-42688 + Mahony bias/fusion + telemetry + VOFA+ JustFloat
+[ PASS ] T08 SPI2 ICM-42688 + Mahony bias/fusion + telemetry + VOFA+ JustFloat checks=51 failed=0
+[ RUN  ] T09 DWT cycle profiler, 0x6 write watchpoint & crash blackbox
+[ PASS ] T09 DWT cycle profiler, 0x6 write watchpoint & crash blackbox checks=34 failed=0
+[ RUN  ] T10 P0-1(0x104 no keepalive) / P0-2(batch ESTOP) / P0-3(PUSH stall) / EXTRA-COAST
+[ PASS ] T10 P0-1(0x104 no keepalive) / P0-2(batch ESTOP) / P0-3(PUSH stall) / EXTRA-COAST checks=60 failed=0
+[ RUN  ] T11 CAN hardware filter contract & Bus-Off recovery/re-arm
+[ PASS ] T11 CAN hardware filter contract & Bus-Off recovery/re-arm checks=35 failed=0
+[ RUN  ] T12 persistent stop/SOFT_ESTOP latch across batches, task ticks, clear & replay
+[ PASS ] T12 persistent stop/SOFT_ESTOP latch across batches, task ticks, clear & replay checks=95 failed=0
+[ RUN  ] T13 stall -> active brake + revoke + latch; no derate, no auto-resume
+[ PASS ] T13 stall -> active brake + revoke + latch; no derate, no auto-resume checks=71 failed=0
+------------------------------------------------------------
+SUMMARY: groups=13 passed=13 failed_groups=0 checks=768 failed_checks=0
+RESULT: PASS
