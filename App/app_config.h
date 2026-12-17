@@ -92,7 +92,6 @@
 
 /* Control / observer tuning owned by the application layer. */
 #define APP_CONTROL_DT_S          0.005f
-#define APP_SAFETY_STALL_DERATE   0.20f  /* duty cap while STALL_PROTECT (20 %) */
 #define APP_MAHONY_KP             1.0f
 #define APP_MAHONY_KI             0.02f
 #define APP_MAHONY_DT_S           0.005f

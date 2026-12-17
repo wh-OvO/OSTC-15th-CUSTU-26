@@ -727,20 +727,26 @@ static void test02_arm_and_telemetry(void)
     refresh();
     CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
 
-    /* ---- valid 0x104 (white) + 0x101 ENABLE vx=300 -> ARMED_RUN ---- */
+    /* ---- valid 0x104 (white) + 0x101 pure ENABLE -> ARMED_RUN; motion in next batch ---- */
     host_send_104((uint8_t)PROTO_TEAM_COLOR_WHITE, 1U, (uint8_t)PROTO_HOST_STATE_IDLE, 95U);
-    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 3U);
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 3U);
     app_task_comm_rx_step(g_now);
     refresh();
     CHECK(g_bb.host.hb_seen == 1U);
     CHECK(g_bb.host.last_hb_ms == g_now);
     CHECK(g_bb.host.have_host_sync == 1U);
     CHECK(g_bb.host.have_cmd_base_vel == 1U);
-    CHECK(g_bb.host.cmd_base_vel.vx_mm_s == 300);
+    CHECK(g_bb.host.cmd_base_vel.vx_mm_s == 0);
     app_task_safety_step(g_now);
     refresh();
     CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
     CHECK(g_bb.safety.fault_bits == 0U);
+    CHECK(all_motors_driving_positive() == 0); /* armed at zero demand only */
+    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 4U);
+    app_task_comm_rx_step(g_now);
+    refresh();
+    CHECK(g_bb.host.cmd_base_vel.vx_mm_s == 300);
+    CHECK(g_bb.host.last_cmd_vel_ms == g_now);
 
     app_task_logic_fsm_step(g_now);
     refresh();
@@ -1061,14 +1067,16 @@ static void test05_clear_fault_recovery(void)
     refresh();
     CHECK(g_bb.host.have_cmd_base_vel == 1U);
 
-    /* Only a fresh 0x101 with ENABLE arrives: it is a heartbeat, but cannot bypass latch. */
+    /* Only a fresh 0x101 with ENABLE+velocity arrives: it is a heartbeat, but
+     * cannot bypass the latched fault and cannot re-arm from the disarmed state. */
     host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 40U);
     app_task_comm_rx_step(g_now);
     app_task_safety_step(g_now);
     refresh();
     CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
     CHECK(g_bb.safety.fault_bits == (uint8_t)PROTO_FAULT_HB_TIMEOUT);
-    CHECK((g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_ENABLE) != 0U);
+    CHECK((g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_ENABLE) == 0U);
+    CHECK(g_bb.host.cmd_base_vel.vx_mm_s == 0);
     CHECK(g_bb.host.last_hb_ms == g_now);
     CHECK(all_motors_braked() != 0);
     app_task_control_step(g_now); /* still idle: must stay braked */
@@ -1098,14 +1106,22 @@ static void test05_clear_fault_recovery(void)
     CHECK(g_bb.host.hb_seen == 1U);
     CHECK(all_motors_braked() != 0);
 
-    /* A new 0x101 with ENABLE is required to re-enter ARMED_RUN. */
-    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 42U);
+    /* A fresh explicit enable handshake (pure ENABLE, zero demand) re-enters
+     * ARMED_RUN; motion is only accepted in a later batch. */
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 42U);
     app_task_comm_rx_step(g_now);
     app_task_safety_step(g_now);
     refresh();
     CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
     CHECK(g_bb.safety.fault_bits == 0U);
+    CHECK(all_motors_driving_positive() == 0);
+    g_auto_cmd_vel_msg.vx_mm_s = 300;
+    g_auto_cmd_vel_msg.vy_mm_s = 0;
+    g_auto_cmd_vel_msg.wz_mrad_s = 0;
+    g_auto_cmd_vel_msg.ctrl_flags = (uint8_t)PROTO_CTRL_ENABLE;
+    g_auto_cmd_vel = 1U;
     pump_until(g_now + 60U);
+    g_auto_cmd_vel = 0U;
     refresh();
     CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
     CHECK(all_motors_driving_positive() != 0);
@@ -1113,7 +1129,7 @@ static void test05_clear_fault_recovery(void)
 }
 
 /* ========================================================================== */
-/* Group 06: single-wheel stall -> STALL_PROTECT -> recovery                  */
+/* Group 06: single-wheel stall -> STALL_PROTECT active brake + revoke + latch */
 /* ========================================================================== */
 
 static void test06_stall_protect(void)
@@ -1126,8 +1142,9 @@ static void test06_stall_protect(void)
     uint32_t t_transition;
     uint32_t t_stall_start;
     uint32_t k;
+    uint32_t clear_before;
 
-    group_begin("T06 single-wheel FR stall -> STALL_PROTECT derate + 0x204 event + auto recovery");
+    group_begin("T06 single-wheel FR stall -> STALL_PROTECT active brake + revoke + latch + clear");
 
     g_auto_cmd_vel_msg.vx_mm_s = 300;
     g_auto_cmd_vel_msg.vy_mm_s = 0;
@@ -1139,8 +1156,6 @@ static void test06_stall_protect(void)
     CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
     CHECK(g_bb.motion.stall_mask == 0U);
 
-    /* Raise the dynamic PWM ceiling to 100 %: stall detection needs |PWM| > 65 %
-     * and with a 65 % ceiling the controller could never exceed the threshold. */
     host_send_103(300, 100U, 12U, 0U, 70U);
     app_task_comm_rx_step(g_now);
     pump_until(g_now + 20U);
@@ -1154,7 +1169,7 @@ static void test06_stall_protect(void)
     t_stall_start = g_now;
     found = 0;
     t_transition = 0U;
-    for (k = 0U; k < 200U; k++) {
+    for (k = 0U; k < 400U; k++) {
         pump_one_ms();
         refresh();
         if (g_bb.safety.fsm_state == PROTO_FSM_STALL_PROTECT) {
@@ -1164,10 +1179,10 @@ static void test06_stall_protect(void)
         }
     }
     if (found == 0) {
-        printf("    [DEBUG] stall not reached: start=%u now=%u state=%u motion_stall=0x%02X derated=%u "
+        printf("    [DEBUG] stall not reached: start=%u now=%u state=%u motion_stall=0x%02X latched=%u "
                "pwm=[%.2f %.2f %.2f %.2f] target=[%.2f %.2f %.2f %.2f] enc=[%.2f %.2f %.2f %.2f]\n",
                (unsigned)t_stall_start, (unsigned)g_now, (unsigned)g_bb.safety.fsm_state,
-               (unsigned)g_bb.motion.stall_mask, (unsigned)g_bb.motion.stall_derated,
+               (unsigned)g_bb.motion.stall_mask, (unsigned)g_bb.motion.stall_latched,
                (double)g_bb.motion.pwm_out_pct[0], (double)g_bb.motion.pwm_out_pct[1],
                (double)g_bb.motion.pwm_out_pct[2], (double)g_bb.motion.pwm_out_pct[3],
                (double)g_bb.motion.rpm_target[0], (double)g_bb.motion.rpm_target[1],
@@ -1176,18 +1191,29 @@ static void test06_stall_protect(void)
                (double)g_bb.encoder.rpm[2], (double)g_bb.encoder.rpm[3]);
     }
     CHECK(found == 1);
-    CHECK((t_transition - t_stall_start) >= 120U); /* hold 120 ms of |PWM|>65 %, |rpm|<15 */
+    CHECK((t_transition - t_stall_start) >= 120U); /* uncalibrated bench hold: 120 ms */
     CHECK(g_bb.safety.fsm_state == PROTO_FSM_STALL_PROTECT);
     CHECK(g_bb.safety.fault_bits == (uint8_t)PROTO_FAULT_STALL_ANY);
     CHECK(g_bb.safety.stall_mask == (uint8_t)PROTO_STALL_FR);
     CHECK(g_bb.safety.stall_protect_count == 1U);
+    /* Confirmed stall = latched brake: zero target/PWM, all four AT8236 BRAKE, host auth revoked. */
     for (i = 0U; i < 4U; i++) {
         bsp_motor_state_t ms;
         CHECK(bsp_motor_get_state(i, &ms) == BSP_OK);
-        CHECK(abs_d((double)ms.duty_cmd) <= 20.0001);
-        CHECK(abs_d((double)g_bb.motion.pwm_out_pct[i]) <= 20.0001);
+        CHECK(ms.mode == (uint8_t)BSP_MOTOR_MODE_BRAKE);
+        CHECK(ms.duty_cmd == 0.0f);
+        CHECK(g_bb.motion.pwm_out_pct[i] == 0.0f);
+        CHECK(g_bb.motion.pwm_duty[i] == 0.0f);
+        CHECK(g_bb.motion.rpm_target[i] == 0.0f);
     }
-    CHECK(g_bb.safety.motor_brake_commanded == 0U); /* controlled derating, not full brake */
+    CHECK(g_bb.safety.motor_brake_commanded == 1U);
+    CHECK(g_bb.motion.control_active == 0U);
+    CHECK(g_bb.motion.stall_mask == (uint8_t)PROTO_STALL_FR);
+    CHECK(g_bb.motion.stall_latched == 1U);
+    CHECK((g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_ENABLE) == 0U);
+    CHECK(g_bb.host.cmd_base_vel.vx_mm_s == 0);
+    CHECK(g_bb.host.stop_latched == 1U);
+    CHECK(g_bb.host.stall_latched_mask == (uint8_t)PROTO_STALL_FR);
     CHECK(abs_d((double)g_bb.encoder.rpm[1]) < 1.0);
     CHECK(fake_can_tx_count_id(PROTO_ID_FB_SAFETY) >= 1U);
     CHECK(tx_first_tick_204((uint8_t)PROTO_FSM_STALL_PROTECT, (uint8_t)PROTO_FAULT_STALL_ANY, &t_event) == 1);
@@ -1199,29 +1225,74 @@ static void test06_stall_protect(void)
     CHECK(fb.fault_bits == (uint8_t)PROTO_FAULT_STALL_ANY);
     CHECK(fb.stall_mask == (uint8_t)PROTO_STALL_FR);
 
-    /* Release the wheel: controller stall detector clears once rpm >= 15 -> ARMED_RUN. */
+    /* Release the wheel while the old ENABLE+velocity stream keeps flowing:
+     * strict policy must stay latched, braked and zero-output (no auto-resume). */
     g_sim_override[1] = 0U;
-    found = 0;
-    for (k = 0U; k < 100U; k++) {
-        pump_one_ms();
-        refresh();
-        if (g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN) {
-            found = 1;
-            break;
-        }
+    pump_until(g_now + 150U);
+    g_auto_cmd_vel = 0U;
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_STALL_PROTECT);
+    CHECK(g_bb.safety.fault_bits == (uint8_t)PROTO_FAULT_STALL_ANY);
+    CHECK(g_bb.safety.stall_mask == (uint8_t)PROTO_STALL_FR);
+    CHECK(g_bb.safety.motor_brake_commanded == 1U);
+    CHECK(all_motors_braked() != 0);
+    CHECK(all_motors_driving_positive() == 0);
+    CHECK(g_bb.motion.control_active == 0U);
+    CHECK(g_bb.motion.stall_mask == (uint8_t)PROTO_STALL_FR);
+    CHECK((g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_ENABLE) == 0U);
+    for (i = 0U; i < 4U; i++) {
+        CHECK(g_bb.motion.pwm_out_pct[i] == 0.0f);
     }
-    CHECK(found == 1);
-    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+
+    /* Explicit CLEAR_FAULT (fresh heartbeat) clears the latched stall fault and
+     * forces flags=0; it does not enable motion. */
+    clear_before = g_bb.safety.fault_clear_count;
+    host_send_103(300, 100U, 12U, (uint8_t)PROTO_CMD_FLAG_CLEAR_FAULT, 71U);
+    app_task_comm_rx_step(g_now);
+    app_task_safety_step(g_now);
+    app_task_control_step(g_now);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
     CHECK(g_bb.safety.fault_bits == 0U);
+    CHECK(g_bb.safety.fault_clear_count == clear_before + 1U);
+    CHECK((g_bb.safety.last_fault_bits & PROTO_FAULT_STALL_ANY) != 0U);
     CHECK(g_bb.safety.stall_mask == 0U);
     CHECK(g_bb.motion.stall_mask == 0U);
-    CHECK(g_bb.motion.control_active == 1U);
-    CHECK(g_bb.encoder.rpm[1] > 60.0f);
-    pump_until(g_now + 40U);
+    CHECK(g_bb.host.cmd_base_vel.ctrl_flags == 0U);
+    CHECK(all_motors_braked() != 0);
+
+    /* Replay of the old motion command cannot re-arm. */
+    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 72U);
+    app_task_comm_rx_step(g_now);
+    app_task_safety_step(g_now);
+    app_task_control_step(g_now);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
+    CHECK(g_bb.motion.control_active == 0U);
+    CHECK(all_motors_braked() != 0);
+
+    /* Fresh explicit enable handshake, then next-batch motion resumes normally. */
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 73U);
+    app_task_comm_rx_step(g_now);
+    app_task_safety_step(g_now);
+    app_task_control_step(g_now);
     refresh();
     CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
-    g_auto_cmd_vel = 0U;
-    group_end("T06 single-wheel FR stall -> STALL_PROTECT derate + 0x204 event + auto recovery");
+    CHECK(g_bb.safety.fault_bits == 0U);
+    CHECK(all_motors_driving_positive() == 0);
+    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 74U);
+    app_task_comm_rx_step(g_now);
+    app_task_safety_step(g_now);
+    app_task_control_step(g_now);
+    pump_until(g_now + 120U);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    CHECK(g_bb.motion.control_active == 1U);
+    CHECK(g_bb.motion.stall_mask == 0U);
+    CHECK(g_bb.motion.stall_latched == 0U);
+    CHECK(all_motors_driving_positive() != 0);
+    CHECK(g_bb.encoder.rpm[1] > 20.0f);
+    group_end("T06 single-wheel FR stall -> STALL_PROTECT active brake + revoke + latch + clear");
 }
 
 /* ========================================================================== */
@@ -1253,9 +1324,12 @@ static void test07_estop_and_undervoltage(void)
     pump_until(g_now + 30U);
     refresh();
     CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
-    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 63U);
+    /* Explicit enable handshake (zero demand), then next-batch motion stream. */
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 63U);
     app_task_comm_rx_step(g_now);
     app_task_safety_step(g_now);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
     g_auto_cmd_vel_msg.vx_mm_s = 300;
     g_auto_cmd_vel_msg.vy_mm_s = 0;
     g_auto_cmd_vel_msg.wz_mrad_s = 0;
@@ -1341,10 +1415,18 @@ static void test07_estop_and_undervoltage(void)
     CHECK(hs.buzzer_on == 0U);
 
     /* ------------------------- (b) software SOFT_ESTOP ------------------ */
-    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 53U);
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 53U);
     app_task_comm_rx_step(g_now);
     app_task_safety_step(g_now);
-    pump_until(g_now + 60U);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    g_auto_cmd_vel_msg.vx_mm_s = 300;
+    g_auto_cmd_vel_msg.vy_mm_s = 0;
+    g_auto_cmd_vel_msg.wz_mrad_s = 0;
+    g_auto_cmd_vel_msg.ctrl_flags = (uint8_t)PROTO_CTRL_ENABLE;
+    g_auto_cmd_vel = 1U;
+    pump_until(g_now + 80U);
+    g_auto_cmd_vel = 0U;
     refresh();
     CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
     CHECK(all_motors_driving_positive() != 0);
@@ -1389,10 +1471,18 @@ static void test07_estop_and_undervoltage(void)
     CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
     CHECK(g_bb.safety.fault_bits == 0U);
     CHECK(g_bb.host.cmd_base_vel.ctrl_flags == 0U);
-    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 58U);
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 58U);
     app_task_comm_rx_step(g_now);
     app_task_safety_step(g_now);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    g_auto_cmd_vel_msg.vx_mm_s = 300;
+    g_auto_cmd_vel_msg.vy_mm_s = 0;
+    g_auto_cmd_vel_msg.wz_mrad_s = 0;
+    g_auto_cmd_vel_msg.ctrl_flags = (uint8_t)PROTO_CTRL_ENABLE;
+    g_auto_cmd_vel = 1U;
     pump_until(g_now + 80U);
+    g_auto_cmd_vel = 0U;
     refresh();
     CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
     CHECK(all_motors_driving_positive() != 0);
@@ -1466,15 +1556,17 @@ static void test07_estop_and_undervoltage(void)
 
     /* Restore nominal pack and arming for the final group. */
     inject_battery_mv(12000U);
-    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 61U);
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 61U);
     app_task_comm_rx_step(g_now);
     app_task_safety_step(g_now);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
     g_auto_cmd_vel_msg.vx_mm_s = 300;
     g_auto_cmd_vel_msg.vy_mm_s = 0;
     g_auto_cmd_vel_msg.wz_mrad_s = 0;
     g_auto_cmd_vel_msg.ctrl_flags = (uint8_t)PROTO_CTRL_ENABLE;
     g_auto_cmd_vel = 1U;
-    pump_until(g_now + 220U);
+    pump_until(g_now + 300U);
     g_auto_cmd_vel = 0U;
     refresh();
     CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
@@ -1772,9 +1864,9 @@ static void test10_safety_hardening_regressions(void)
 {
     uint32_t t0;
     uint32_t k;
-    uint32_t abort_before;
     int found;
     bsp_motor_state_t ms;
+    uint8_t i;
 
     group_begin("T10 P0-1(0x104 no keepalive) / P0-2(batch ESTOP) / P0-3(PUSH stall) / EXTRA-COAST");
 
@@ -1792,7 +1884,13 @@ static void test10_safety_hardening_regressions(void)
 
     /* --- (a) P0-1: 0x104 every 100 ms MUST NOT keep an old 0x101 alive --- */
     host_send_103(0, 100U, 18U, 0U, 1U);
-    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 2U);
+    /* Boot is disarmed: fresh pure-ENABLE handshake, then next-batch motion. */
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 2U);
+    app_task_comm_rx_step(0U);
+    app_task_safety_step(0U);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 3U);
     app_task_comm_rx_step(0U);
     app_task_safety_step(0U);
     app_task_control_step(0U);
@@ -1812,16 +1910,25 @@ static void test10_safety_hardening_regressions(void)
     g_auto_hb = 0U;
 
     /* --- (b) P0-2: same-batch [SOFT_ESTOP, ENABLE] and [STOP, ENABLE] --- */
-    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 10U);
+    /* After the motion timeout the host is disarmed: pure-ENABLE handshake first. */
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 10U);
     app_task_comm_rx_step(g_now);
     app_task_safety_step(g_now);
     app_task_control_step(g_now);
     refresh();
     CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 11U);
+    app_task_comm_rx_step(g_now);
+    app_task_safety_step(g_now);
+    app_task_control_step(g_now);
+    pump_until(g_now + 20U);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    CHECK(all_motors_driving_positive() != 0);
 
     /* Same batch: SOFT_ESTOP followed by ENABLE=1 */
-    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_SOFT_ESTOP, 11U);
-    host_send_101(350, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 12U);
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_SOFT_ESTOP, 12U);
+    host_send_101(350, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 13U);
     app_task_comm_rx_step(g_now);
     app_task_safety_step(g_now);
     app_task_control_step(g_now);
@@ -1832,26 +1939,35 @@ static void test10_safety_hardening_regressions(void)
     CHECK(all_motors_braked() != 0);
 
     /* Recover cleanly from SOFT_ESTOP */
-    host_send_101(0, 0, 0, 0U, 13U);
+    host_send_101(0, 0, 0, 0U, 14U); /* fresh canonical revoke, later batch */
     app_task_comm_rx_step(g_now);
     app_task_safety_step(g_now);
-    host_send_103(0, 100U, 18U, (uint8_t)PROTO_CMD_FLAG_CLEAR_FAULT, 14U);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ESTOP_FAULT); /* fault still latched until CLEAR */
+    host_send_103(0, 100U, 18U, (uint8_t)PROTO_CMD_FLAG_CLEAR_FAULT, 15U);
     app_task_comm_rx_step(g_now);
     app_task_safety_step(g_now);
     refresh();
     CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
     CHECK(g_bb.safety.fault_bits == 0U);
-
-    /* Same batch: normal STOP (ENABLE=0) followed by ENABLE=1 */
-    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 15U);
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 16U);
     app_task_comm_rx_step(g_now);
     app_task_safety_step(g_now);
-    app_task_control_step(g_now);
     refresh();
     CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
 
-    host_send_101(0, 0, 0, 0U, 16U);
-    host_send_101(350, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 17U);
+    /* Same batch: normal STOP (ENABLE=0) followed by ENABLE=1 */
+    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 17U);
+    app_task_comm_rx_step(g_now);
+    app_task_safety_step(g_now);
+    app_task_control_step(g_now);
+    pump_until(g_now + 20U);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    CHECK(all_motors_driving_positive() != 0);
+
+    host_send_101(0, 0, 0, 0U, 18U);
+    host_send_101(350, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 19U);
     app_task_comm_rx_step(g_now);
     app_task_safety_step(g_now);
     app_task_control_step(g_now);
@@ -1861,15 +1977,22 @@ static void test10_safety_hardening_regressions(void)
     CHECK(all_motors_braked() != 0);
 
     /* --- (c) EXTRA-COAST: STOP on odd 5 ms tick before Safety -> immediate BRAKE --- */
-    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 18U);
+    /* STOP latched: fresh pure-ENABLE handshake, then next-batch motion. */
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 20U);
+    app_task_comm_rx_step(g_now);
+    app_task_safety_step(g_now);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 21U);
     app_task_comm_rx_step(g_now);
     app_task_safety_step(g_now);
     app_task_control_step(g_now);
+    pump_until(g_now + 20U);
     refresh();
     CHECK(all_motors_driving_positive() != 0);
 
     set_now(g_now + 5U); /* odd 5 ms tick: CommRx + Control run WITHOUT Safety */
-    host_send_101(0, 0, 0, 0U, 19U);
+    host_send_101(0, 0, 0, 0U, 22U);
     app_task_comm_rx_step(g_now);
     app_task_control_step(g_now);
     refresh();
@@ -1877,12 +2000,18 @@ static void test10_safety_hardening_regressions(void)
     CHECK(ms.mode == (uint8_t)BSP_MOTOR_MODE_BRAKE); /* NOT COAST(0)! */
     CHECK(all_motors_braked() != 0);
     CHECK(g_bb.motion.control_active == 0U);
+    CHECK((g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_ENABLE) == 0U);
 
     /* --- (d) P0-3: PUSH 45% and max_pwm=65% adaptive stall reachability --- */
     set_now(g_now + 5U);
     app_task_safety_step(g_now);
-    host_send_103(0, 100U, 18U, 0U, 20U);
-    host_send_101(1000, 0, 0, (uint8_t)(PROTO_CTRL_ENABLE | PROTO_CTRL_PUSH_TORQUE_LIM), 21U);
+    host_send_103(0, 100U, 18U, 0U, 30U);
+    host_send_101(0, 0, 0, (uint8_t)(PROTO_CTRL_ENABLE | PROTO_CTRL_PUSH_TORQUE_LIM), 31U);
+    app_task_comm_rx_step(g_now);
+    app_task_safety_step(g_now);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    host_send_101(1000, 0, 0, (uint8_t)(PROTO_CTRL_ENABLE | PROTO_CTRL_PUSH_TORQUE_LIM), 32U);
     app_task_comm_rx_step(g_now);
     app_task_safety_step(g_now);
     g_sim_override[1] = 1U;
@@ -1907,17 +2036,39 @@ static void test10_safety_hardening_regressions(void)
     CHECK((g_now - t0) >= 120U);
     CHECK(g_bb.safety.stall_mask == (uint8_t)PROTO_STALL_FR);
     CHECK((g_bb.safety.fault_bits & PROTO_FAULT_STALL_ANY) != 0U);
-    CHECK(g_bb.motion.pwm_out_pct[1] <= 20.001f);
+    CHECK(g_bb.safety.motor_brake_commanded == 1U);
+    CHECK(all_motors_braked() != 0);
+    CHECK(g_bb.motion.control_active == 0U);
+    CHECK(g_bb.motion.stall_latched == 1U);
+    CHECK((g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_ENABLE) == 0U);
+    for (i = 0U; i < 4U; i++) {
+        CHECK(g_bb.motion.pwm_out_pct[i] == 0.0f);
+    }
 
-    /* Also verify non-PUSH max_pwm_pct=65% reaches stall */
-    host_send_101(0, 0, 0, 0U, 80U);
+    /* Explicit recovery: CLEAR_FAULT, pure-ENABLE handshake, new ceiling 65 %, new motion. */
+    host_send_103(0, 100U, 18U, (uint8_t)PROTO_CMD_FLAG_CLEAR_FAULT, 33U);
     app_task_comm_rx_step(g_now);
     app_task_safety_step(g_now);
     app_task_control_step(g_now);
-    host_send_103(0, 65U, 18U, 0U, 81U);
-    host_send_101(1000, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 82U);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
+    CHECK(g_bb.safety.fault_bits == 0U);
+    CHECK(all_motors_braked() != 0);
+    g_sim_override[1] = 0U;
+    g_sim_rpm[1] = 0.0;
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 34U);
     app_task_comm_rx_step(g_now);
     app_task_safety_step(g_now);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+
+    /* Also verify non-PUSH max_pwm_pct=65% reaches stall (and brakes) */
+    host_send_103(0, 65U, 18U, 0U, 35U);
+    host_send_101(1000, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 36U);
+    app_task_comm_rx_step(g_now);
+    app_task_safety_step(g_now);
+    g_sim_override[1] = 1U;
+    g_sim_rpm[1] = 0.0;
     g_auto_cmd_vel_msg.ctrl_flags = (uint8_t)PROTO_CTRL_ENABLE;
     g_auto_cmd_vel = 1U;
     found = 0;
@@ -1933,8 +2084,12 @@ static void test10_safety_hardening_regressions(void)
     g_sim_override[1] = 0U;
     CHECK(found == 1);
     CHECK(g_bb.safety.stall_mask == (uint8_t)PROTO_STALL_FR);
-    abort_before = g_bb.diag.counter[APP_DIAG_CONTROL_BRAKE_ABORT];
-    (void)abort_before;
+    CHECK((g_bb.safety.fault_bits & PROTO_FAULT_STALL_ANY) != 0U);
+    CHECK(g_bb.safety.motor_brake_commanded == 1U);
+    CHECK(all_motors_braked() != 0);
+    CHECK(g_bb.motion.control_active == 0U);
+    CHECK(g_bb.motion.pwm_out_pct[1] == 0.0f);
+    CHECK((g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_ENABLE) == 0U);
 
     group_end("T10 P0-1(0x104 no keepalive) / P0-2(batch ESTOP) / P0-3(PUSH stall) / EXTRA-COAST");
 }
@@ -1974,7 +2129,13 @@ static void test11_can_filter_and_busoff_recovery(void)
     inject_battery_mv(12000U);
     app_task_safety_step(0U);
     host_send_103(0, 100U, 18U, 0U, 1U);
-    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 2U);
+    /* Boot is disarmed: pure-ENABLE handshake first, then next-batch motion. */
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 2U);
+    app_task_comm_rx_step(0U);
+    app_task_safety_step(0U);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 4U);
     app_task_comm_rx_step(0U);
     app_task_safety_step(0U);
     app_task_control_step(0U);
@@ -2014,21 +2175,420 @@ static void test11_can_filter_and_busoff_recovery(void)
     CHECK((g_bb.safety.fault_bits & PROTO_FAULT_CAN_ERR) != 0U);
     CHECK(all_motors_braked() != 0);
 
-    /* Latch is sticky: explicit fresh CLEAR_FAULT then a new ENABLE re-arms. */
-    host_send_103(0, 100U, 18U, (uint8_t)PROTO_CMD_FLAG_CLEAR_FAULT, 3U);
+    /* Latch is sticky: explicit fresh CLEAR_FAULT then a pure-ENABLE handshake
+     * in a later batch re-arms; motion resumes in a further batch. */
+    host_send_103(0, 100U, 18U, (uint8_t)PROTO_CMD_FLAG_CLEAR_FAULT, 5U);
     app_task_comm_rx_step(g_now);
     app_task_safety_step(g_now);
     refresh();
     CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
     CHECK(g_bb.safety.fault_bits == 0U);
-    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 4U);
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 6U);
+    app_task_comm_rx_step(g_now);
+    app_task_safety_step(g_now);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    CHECK(all_motors_driving_positive() == 0);
+    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 7U);
     app_task_comm_rx_step(g_now);
     app_task_safety_step(g_now);
     app_task_control_step(g_now);
+    pump_until(g_now + 20U);
     refresh();
     CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
     CHECK(all_motors_driving_positive() != 0);
     group_end("T11 CAN hardware filter contract & Bus-Off recovery/re-arm");
+}
+
+/* ========================================================================== */
+/* T12: persistent stop / soft e-stop latch across batches and task ticks      */
+/* ========================================================================== */
+
+static void safety_test_boot_to_idle(void)
+{
+    setup_peripherals();
+    sim_wheels_reset();
+    set_now(0U);
+    g_auto_hb = 0U;
+    g_auto_cmd_vel = 0U;
+    g_hb_cnt = 0U;
+    CHECK(App_Init(&g_handles) == APP_OK);
+    inject_battery_mv(12000U);
+    app_task_safety_step(0U);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
+}
+
+/* Feed one Comm_Rx batch, one Safety tick and one Control tick in the normal
+ * even-millisecond phase, then refresh the test blackboard copy. */
+static void safety_test_cycle(void)
+{
+    app_task_comm_rx_step(g_now);
+    app_task_safety_step(g_now);
+    app_task_control_step(g_now);
+    refresh();
+}
+
+static void test12_safety_latch_hardening(void)
+{
+    uint32_t rej_before;
+    uint32_t clear_before;
+
+    group_begin("T12 persistent stop/SOFT_ESTOP latch across batches, task ticks, clear & replay");
+
+    safety_test_boot_to_idle();
+    host_send_103(0, 100U, 18U, 0U, 1U);
+    /* Explicit enable handshake: ENABLE=1 with a zero target. */
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 2U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    CHECK(all_motors_driving_positive() == 0);
+
+    /* Only a later-batch motion frame may command velocity. */
+    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 3U);
+    safety_test_cycle();
+    pump_until(g_now + 20U);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    CHECK(all_motors_driving_positive() != 0);
+
+    /* --- (a) SOFT_ESTOP + ENABLE in one batch, then normal ENABLE frames in later batches --- */
+    fake_can_tx_clear();
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_SOFT_ESTOP, 4U);
+    host_send_101(350, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 5U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ESTOP_FAULT);
+    CHECK((g_bb.safety.fault_bits & PROTO_FAULT_ESTOP) != 0U);
+    CHECK(g_bb.motion.control_active == 0U);
+    CHECK(all_motors_braked() != 0);
+
+    /* Safety has already run at least once. A normal ENABLE+velocity frame in
+     * a later batch must NOT overwrite the latched soft-e-stop source. */
+    host_send_101(350, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 6U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ESTOP_FAULT);
+    CHECK((g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_SOFT_ESTOP) != 0U);
+    CHECK((g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_ENABLE) == 0U);
+    CHECK(g_bb.host.cmd_base_vel.vx_mm_s == 0);
+    CHECK(g_bb.host.cmd_base_vel.vy_mm_s == 0);
+    CHECK(g_bb.host.cmd_base_vel.wz_mrad_s == 0);
+    CHECK(g_bb.motion.control_active == 0U);
+    CHECK(all_motors_braked() != 0);
+
+    /* CLEAR_FAULT without a fresh explicit revoke (canonical stop) must be rejected. */
+    rej_before = g_bb.safety.clear_rejected_count;
+    host_send_103(0, 100U, 18U, (uint8_t)PROTO_CMD_FLAG_CLEAR_FAULT, 7U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ESTOP_FAULT);
+    CHECK((g_bb.safety.fault_bits & PROTO_FAULT_ESTOP) != 0U);
+    CHECK(g_bb.safety.clear_rejected_count == rej_before + 1U);
+    CHECK((g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_ENABLE) == 0U);
+    CHECK(all_motors_braked() != 0);
+
+    /* Old/new motion frames still cannot drive a latched soft e-stop. */
+    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 8U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ESTOP_FAULT);
+    CHECK(g_bb.motion.control_active == 0U);
+    CHECK(all_motors_braked() != 0);
+
+    /* Fresh revoke in a LATER batch: canonical stop (all three speeds zero, flags 0). */
+    host_send_101(0, 0, 0, 0U, 9U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ESTOP_FAULT); /* fault still latched */
+    CHECK((g_bb.safety.fault_bits & PROTO_FAULT_ESTOP) != 0U);
+    CHECK(g_bb.host.cmd_base_vel.ctrl_flags == 0U);
+    CHECK(all_motors_braked() != 0);
+
+    /* Explicit CLEAR_FAULT now clears the fault; it does not enable motion. */
+    clear_before = g_bb.safety.fault_clear_count;
+    host_send_103(0, 100U, 18U, (uint8_t)PROTO_CMD_FLAG_CLEAR_FAULT, 10U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
+    CHECK(g_bb.safety.fault_bits == 0U);
+    CHECK(g_bb.safety.fault_clear_count == clear_before + 1U);
+    CHECK(g_bb.host.cmd_base_vel.ctrl_flags == 0U);
+    CHECK(all_motors_braked() != 0);
+
+    /* Replaying the old ENABLE+velocity frame after CLEAR must not re-arm. */
+    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 11U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
+    CHECK(g_bb.motion.control_active == 0U);
+    CHECK(all_motors_braked() != 0);
+
+    /* Fresh explicit enable handshake (zero target) re-arms without motion. */
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 12U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    CHECK(all_motors_driving_positive() == 0);
+    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 13U);
+    safety_test_cycle();
+    pump_until(g_now + 20U);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    CHECK(all_motors_driving_positive() != 0);
+
+    /* --- (b) revoke must be canonical, fresh-batch and followed by CLEAR + new enable --- */
+    /* SOFT_ESTOP and canonical stop in the SAME batch: stop cannot clear the soft source. */
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_SOFT_ESTOP, 14U);
+    host_send_101(0, 0, 0, 0U, 15U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ESTOP_FAULT);
+    CHECK((g_bb.safety.fault_bits & PROTO_FAULT_ESTOP) != 0U);
+    CHECK(all_motors_braked() != 0);
+
+    rej_before = g_bb.safety.clear_rejected_count;
+    host_send_103(0, 100U, 18U, (uint8_t)PROTO_CMD_FLAG_CLEAR_FAULT, 16U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ESTOP_FAULT);
+    CHECK((g_bb.safety.fault_bits & PROTO_FAULT_ESTOP) != 0U);
+    CHECK(g_bb.safety.clear_rejected_count == rej_before + 1U);
+
+    /* Non-canonical disable (ENABLE=0 but vx != 0) is a stop, not a revoke of the soft source. */
+    host_send_101(200, 0, 0, 0U, 17U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ESTOP_FAULT);
+    CHECK((g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_SOFT_ESTOP) != 0U);
+    CHECK(g_bb.host.cmd_base_vel.vx_mm_s == 0);
+    rej_before = g_bb.safety.clear_rejected_count;
+    host_send_103(0, 100U, 18U, (uint8_t)PROTO_CMD_FLAG_CLEAR_FAULT, 18U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ESTOP_FAULT);
+    CHECK((g_bb.safety.fault_bits & PROTO_FAULT_ESTOP) != 0U);
+    CHECK(g_bb.safety.clear_rejected_count == rej_before + 1U);
+
+    /* Canonical stop in a later batch revokes the source; fault remains until CLEAR. */
+    host_send_101(0, 0, 0, 0U, 19U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ESTOP_FAULT);
+    CHECK((g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_SOFT_ESTOP) == 0U);
+    CHECK(all_motors_braked() != 0);
+
+    /* CLEAR and a pure ENABLE in the SAME batch: CLEAR wins, enable is discarded. */
+    clear_before = g_bb.safety.fault_clear_count;
+    host_send_103(0, 100U, 18U, (uint8_t)PROTO_CMD_FLAG_CLEAR_FAULT, 20U);
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 21U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
+    CHECK(g_bb.safety.fault_bits == 0U);
+    CHECK(g_bb.safety.fault_clear_count == clear_before + 1U);
+    CHECK(g_bb.host.cmd_base_vel.ctrl_flags == 0U);
+    CHECK(all_motors_braked() != 0);
+    /* Next-batch explicit enable handshake + motion. */
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 22U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 23U);
+    safety_test_cycle();
+    pump_until(g_now + 20U);
+    refresh();
+    CHECK(all_motors_driving_positive() != 0);
+
+    /* --- (c) ordinary STOP on an odd Control/Odom tick, then cross-batch motion bypass --- */
+    set_now(g_now + 5U); /* 5 ms tick: Comm_Rx + Control + Odom run WITHOUT Safety */
+    host_send_101(0, 0, 0, 0U, 24U);
+    app_task_comm_rx_step(g_now);
+    app_task_imu_odom_step(g_now);
+    app_task_control_step(g_now);
+    refresh();
+    CHECK(g_bb.motion.control_active == 0U);
+    CHECK(all_motors_braked() != 0);
+    CHECK(g_bb.host.cmd_base_vel.ctrl_flags == 0U);
+    app_task_safety_step(g_now);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
+    CHECK(all_motors_braked() != 0);
+
+    /* [STOP] batch, Safety tick, then motion ENABLE (old closed-loop bypass). */
+    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 25U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
+    CHECK(g_bb.motion.control_active == 0U);
+    CHECK(all_motors_braked() != 0);
+    CHECK((g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_ENABLE) == 0U);
+
+    /* Sustained old motion stream across many batches and Safety/Control/Odom ticks. */
+    g_auto_cmd_vel_msg.vx_mm_s = 300;
+    g_auto_cmd_vel_msg.vy_mm_s = 0;
+    g_auto_cmd_vel_msg.wz_mrad_s = 0;
+    g_auto_cmd_vel_msg.ctrl_flags = (uint8_t)PROTO_CTRL_ENABLE;
+    g_auto_cmd_vel = 1U;
+    pump_until(g_now + 100U);
+    g_auto_cmd_vel = 0U;
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
+    CHECK(g_bb.motion.control_active == 0U);
+    CHECK(all_motors_braked() != 0);
+    CHECK((g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_ENABLE) == 0U);
+    CHECK(g_bb.host.cmd_base_vel.vx_mm_s == 0);
+
+    /* Fresh explicit enable handshake arms at zero demand. */
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 26U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    CHECK(all_motors_driving_positive() == 0);
+
+    /* STOP again, then a batch containing [pure ENABLE, motion]: arm only, no same-batch motion. */
+    host_send_101(0, 0, 0, 0U, 27U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 28U);
+    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 29U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    CHECK(g_bb.host.cmd_base_vel.vx_mm_s == 0);
+    CHECK(all_motors_driving_positive() == 0);
+    /* Motion in the NEXT batch is accepted. */
+    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 30U);
+    safety_test_cycle();
+    pump_until(g_now + 20U);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    CHECK(all_motors_driving_positive() != 0);
+
+    group_end("T12 persistent stop/SOFT_ESTOP latch across batches, task ticks, clear & replay");
+}
+
+/* ========================================================================== */
+/* T13: confirmed wheel stall -> active brake + revoke + latch, no auto-resume  */
+/* ========================================================================== */
+
+static void test13_stall_brake_latch(void)
+{
+    uint32_t k;
+    uint32_t clear_before;
+    int found;
+    uint8_t i;
+
+    group_begin("T13 stall -> active brake + revoke + latch; no derate, no auto-resume");
+
+    safety_test_boot_to_idle();
+    host_send_103(0, 100U, 18U, 0U, 1U);
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 2U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+
+    g_auto_cmd_vel_msg.vx_mm_s = 300;
+    g_auto_cmd_vel_msg.vy_mm_s = 0;
+    g_auto_cmd_vel_msg.wz_mrad_s = 0;
+    g_auto_cmd_vel_msg.ctrl_flags = (uint8_t)PROTO_CTRL_ENABLE;
+    g_auto_cmd_vel = 1U;
+    pump_until(g_now + 120U);
+    g_auto_cmd_vel = 0U;
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    CHECK(all_motors_driving_positive() != 0);
+
+    /* Block FR mechanically (measured rpm stays zero). */
+    g_sim_override[1] = 1U;
+    g_sim_rpm[1] = 0.0;
+    found = 0;
+    for (k = 0U; k < 400U; k++) {
+        pump_one_ms();
+        refresh();
+        if (g_bb.safety.fsm_state == PROTO_FSM_STALL_PROTECT) {
+            found = 1;
+            break;
+        }
+    }
+    CHECK(found == 1);
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_STALL_PROTECT);
+    CHECK((g_bb.safety.fault_bits & PROTO_FAULT_STALL_ANY) != 0U);
+    CHECK(g_bb.safety.stall_mask == (uint8_t)PROTO_STALL_FR);
+    /* Confirmed stall: revoked host authorization, zero old targets, all four actively braked. */
+    CHECK((g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_ENABLE) == 0U);
+    CHECK(g_bb.host.cmd_base_vel.vx_mm_s == 0);
+    CHECK(g_bb.host.cmd_base_vel.vy_mm_s == 0);
+    CHECK(g_bb.host.cmd_base_vel.wz_mrad_s == 0);
+    CHECK(g_bb.motion.control_active == 0U);
+    CHECK(g_bb.safety.motor_brake_commanded == 1U);
+    CHECK(all_motors_braked() != 0);
+    for (i = 0U; i < 4U; i++) {
+        CHECK(g_bb.motion.pwm_out_pct[i] == 0.0f);
+        CHECK(g_bb.motion.pwm_duty[i] == 0.0f);
+        CHECK(g_bb.motion.rpm_target[i] == 0.0f);
+    }
+
+    /* Immediately after the stall, a motion-carrying ENABLE frame must be refused. */
+    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 10U);
+    app_task_comm_rx_step(g_now);
+    app_task_safety_step(g_now);
+    app_task_control_step(g_now);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_STALL_PROTECT);
+    CHECK((g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_ENABLE) == 0U);
+    CHECK(all_motors_braked() != 0);
+
+    /* Old velocity stream continues for 300 ms with the wheel still blocked:
+     * no 20% drive, no coast, latch and active brake hold. */
+    g_auto_cmd_vel = 1U;
+    pump_until(g_now + 300U);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_STALL_PROTECT);
+    CHECK((g_bb.safety.fault_bits & PROTO_FAULT_STALL_ANY) != 0U);
+    CHECK((g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_ENABLE) == 0U);
+    CHECK(g_bb.motion.control_active == 0U);
+    CHECK(g_bb.safety.motor_brake_commanded == 1U);
+    CHECK(all_motors_braked() != 0);
+    for (i = 0U; i < 4U; i++) {
+        CHECK(g_bb.motion.pwm_out_pct[i] == 0.0f);
+    }
+
+    /* Release the wheel while the old stream is still flowing: must NOT auto-resume. */
+    g_sim_override[1] = 0U;
+    pump_until(g_now + 200U);
+    g_auto_cmd_vel = 0U;
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_STALL_PROTECT);
+    CHECK((g_bb.safety.fault_bits & PROTO_FAULT_STALL_ANY) != 0U);
+    CHECK(g_bb.safety.stall_mask == (uint8_t)PROTO_STALL_FR);
+    CHECK(g_bb.host.cmd_base_vel.vx_mm_s == 0);
+    CHECK((g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_ENABLE) == 0U);
+    CHECK(g_bb.motion.control_active == 0U);
+    CHECK(all_motors_braked() != 0);
+    CHECK(all_motors_driving_positive() == 0);
+    for (i = 0U; i < 4U; i++) {
+        CHECK(g_bb.motion.pwm_out_pct[i] == 0.0f);
+    }
+
+    /* Explicit CLEAR_FAULT with a fresh heartbeat clears the latched stall fault,
+     * but forces flags=0 and stays idle/braked. */
+    clear_before = g_bb.safety.fault_clear_count;
+    host_send_103(0, 100U, 18U, (uint8_t)PROTO_CMD_FLAG_CLEAR_FAULT, 11U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
+    CHECK(g_bb.safety.fault_bits == 0U);
+    CHECK(g_bb.safety.fault_clear_count == clear_before + 1U);
+    CHECK((g_bb.safety.last_fault_bits & PROTO_FAULT_STALL_ANY) != 0U);
+    CHECK(g_bb.safety.stall_mask == 0U);
+    CHECK(g_bb.motion.stall_mask == 0U);
+    CHECK(g_bb.host.cmd_base_vel.ctrl_flags == 0U);
+    CHECK(all_motors_braked() != 0);
+
+    /* Replay of the old motion command after clear: no auto-re-arm. */
+    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 12U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE);
+    CHECK(g_bb.motion.control_active == 0U);
+    CHECK(all_motors_braked() != 0);
+
+    /* Fresh explicit enable handshake re-arms; next-batch motion drives again. */
+    host_send_101(0, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 13U);
+    safety_test_cycle();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    CHECK(g_bb.safety.fault_bits == 0U);
+    CHECK(all_motors_driving_positive() == 0);
+    host_send_101(300, 0, 0, (uint8_t)PROTO_CTRL_ENABLE, 14U);
+    safety_test_cycle();
+    pump_until(g_now + 20U);
+    refresh();
+    CHECK(g_bb.safety.fsm_state == PROTO_FSM_ARMED_RUN);
+    CHECK(g_bb.motion.control_active == 1U);
+    CHECK(g_bb.motion.stall_mask == 0U);
+    CHECK(all_motors_driving_positive() != 0);
+
+    group_end("T13 stall -> active brake + revoke + latch; no derate, no auto-resume");
 }
 
 /* ========================================================================== */
@@ -2059,6 +2619,8 @@ int main(void)
     test09_dwt_diag();
     test10_safety_hardening_regressions();
     test11_can_filter_and_busoff_recovery();
+    test12_safety_latch_hardening();
+    test13_stall_brake_latch();
 
     printf("------------------------------------------------------------\n");
     printf("SUMMARY: groups=%u passed=%u failed_groups=%u checks=%u failed_checks=%u\n",

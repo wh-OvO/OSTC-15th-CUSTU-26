@@ -1,8 +1,12 @@
 /**
  * @file app_safety_fsm.h
  * @brief Five-state safety/execution FSM (BOOT_CHECK / SAFE_IDLE / ARMED_RUN /
- *        STALL_PROTECT / ESTOP_FAULT) aligned with Protocol/protocol_types.h,
- *        docs/03 section 6 and docs/01/02.
+ *        STALL_PROTECT / ESTOP_FAULT) using the unchanged state codes from
+ *        Protocol/protocol_types.h. Since the 2026-12-18 safety hardening batch
+ *        STALL_PROTECT is a LATCHED ACTIVE-BRAKE state (not a drive state):
+ *        confirmed wheel stall revokes motion authorization, clears targets and
+ *        is cleared only by an accepted CLEAR_FAULT. Stop/soft-e-stop latches
+ *        live in app_shared_state.c and survive across RX batches/task ticks.
  *
  * Owned by Task_Safety (highest priority, 100 Hz). All inputs come from the
  * thread-safe blackboard; all observable outputs are published atomically in

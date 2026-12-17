@@ -671,7 +671,6 @@ static void init_chassis_for_test(chassis_ctrl_t *ctrl, chassis_ctrl_config_t *c
     cfg->stall_hold_ms = 15.0f;
     cfg->stall_pwm_threshold_pct = 65.0f;
     cfg->stall_min_rpm = 15.0f;
-    cfg->stall_derate_pwm_pct = 20.0f;
     chassis_ctrl_init(ctrl, cfg);
 }
 
@@ -683,7 +682,7 @@ static void test_chassis(int current_hook_enabled)
     int i;
 
     if (current_hook_enabled == 0) {
-        begin_test("cascade chassis: dynamic ceilings, selective stall mask, derate, recovery, estop");
+        begin_test("cascade chassis: dynamic ceilings, selective stall mask, latched brake trip, reset, estop");
     } else {
         begin_test("cascade chassis: optional current-loop hook engaged");
     }
@@ -722,22 +721,36 @@ static void test_chassis(int current_hook_enabled)
     CHECK(ctrl.stall_mask == 0U);
     chassis_ctrl_step(&ctrl, &in); /* third 5 ms tick reaches the 15 ms hold */
     CHECK(ctrl.stall_mask == (uint8_t)PROTO_STALL_ALL);
-    CHECK(ctrl.stall_derated != 0U);
+    CHECK(ctrl.stall_latched != 0U);
     for (i = 0; i < 4; ++i) {
-        CHECK(fabsf(ctrl.pwm_out[i]) <= 20.0f + 1e-4f);
-        CHECK(ctrl.pwm_raw[i] <= 100.0f + 1e-4f);
+        CHECK(ctrl.pwm_out[i] == 0.0f);
+        CHECK(ctrl.pwm_raw[i] == 0.0f);
+        CHECK(ctrl.rpm_target[i] == 0.0f);
+        CHECK(ctrl.omega_target[i] == 0.0f);
     }
+    CHECK(ctrl.vx_eff == 0.0f && ctrl.vy_eff == 0.0f && ctrl.wz_eff == 0.0f);
 
-    /* Report real wheel speed recovery: mask clears, full ceiling returns. */
+    /* Report real wheel speed recovery: the latched trip does NOT clear and no
+     * drive output returns while the old ENABLE+command is still applied. */
     for (i = 0; i < 4; ++i) {
         in.wheel_rpm[i] = 100.0f;
     }
     chassis_ctrl_step(&ctrl, &in);
-    CHECK(ctrl.stall_mask == 0U);
+    CHECK(ctrl.stall_mask == (uint8_t)PROTO_STALL_ALL);
+    CHECK(ctrl.stall_latched != 0U);
+    for (i = 0; i < 4; ++i) {
+        CHECK(ctrl.pwm_out[i] == 0.0f);
+        CHECK(ctrl.rpm_target[i] == 0.0f);
+    }
     chassis_ctrl_step(&ctrl, &in);
-    CHECK(ctrl.stall_mask == 0U);
+    CHECK(ctrl.stall_mask == (uint8_t)PROTO_STALL_ALL);
+    CHECK(ctrl.stall_latched != 0U);
+    /* Only an explicit reset (App revoke path) clears the trip; fresh enable drives. */
+    chassis_ctrl_reset(&ctrl);
+    CHECK(ctrl.stall_mask == 0U && ctrl.stall_latched == 0U);
+    chassis_ctrl_step(&ctrl, &in);
+    CHECK(ctrl.stall_mask == 0U && ctrl.stall_latched == 0U);
     CHECK(ctrl.pwm_out[0] > 20.0f);
-    CHECK(ctrl.stall_derated == 0U);
 
     /* Selective stall: only RR has zero speed -> only bit3 set. */
     init_chassis_for_test(&ctrl, &cfg);
@@ -753,7 +766,11 @@ static void test_chassis(int current_hook_enabled)
         chassis_ctrl_step(&ctrl, &in);
     }
     CHECK(ctrl.stall_mask == (uint8_t)PROTO_STALL_RR);
-    CHECK(fabsf(ctrl.pwm_out[3]) <= 20.0f + 1e-4f);
+    CHECK(ctrl.stall_latched != 0U);
+    for (i = 0; i < 4; ++i) {
+        CHECK(ctrl.pwm_out[i] == 0.0f);
+        CHECK(ctrl.rpm_target[i] == 0.0f);
+    }
     CHECK((uint8_t)PROTO_STALL_RR == (uint8_t)(1U << 3));
     CHECK((uint8_t)PROTO_STALL_FL == (uint8_t)(1U << 0));
     CHECK((uint8_t)PROTO_STALL_FR == (uint8_t)(1U << 1));
@@ -790,20 +807,32 @@ static void test_chassis(int current_hook_enabled)
         chassis_ctrl_step(&ctrl, &in);
     }
     CHECK(ctrl.stall_mask == (uint8_t)PROTO_STALL_FR);
-    CHECK(fabsf(ctrl.pwm_out[1]) <= 20.0f + 1e-4f);
+    CHECK(ctrl.stall_latched != 0U);
+    for (i = 0; i < 4; ++i) {
+        CHECK(ctrl.pwm_out[i] == 0.0f);
+    }
 
     /* Dynamic max_pwm_pct is an additional ceiling; zero gives zero drive. */
     chassis_ctrl_init(&ctrl, &cfg);
     in.ctrl_flags = (uint8_t)PROTO_CTRL_ENABLE;
     in.max_pwm_pct = 30.0f;
-    for (i = 0; i < 6; ++i) {
+    for (i = 0; i < 2; ++i) { /* below the 15 ms bench hold: no stall trip yet */
         chassis_ctrl_step(&ctrl, &in);
         CHECK(fabsf(ctrl.pwm_out[0]) <= 30.0f + 1e-4f);
     }
     CHECK(ctrl.pwm_out[0] > 1.0f);
+    CHECK(ctrl.stall_mask == 0U && ctrl.stall_latched == 0U);
     in.max_pwm_pct = 0.0f;
     chassis_ctrl_step(&ctrl, &in);
     CHECK(ctrl.pwm_out[0] == 0.0f && ctrl.stall_mask == 0U);
+    CHECK(ctrl.stall_latched == 0U);
+    /* A zero PWM ceiling can never satisfy the stall PWM condition, even held
+     * for a long time with zero wheel feedback: no false stall trip. */
+    for (i = 0; i < 20; ++i) {
+        chassis_ctrl_step(&ctrl, &in);
+        CHECK(ctrl.stall_mask == 0U && ctrl.stall_latched == 0U);
+        CHECK(ctrl.pwm_out[0] == 0.0f);
+    }
     /* Zero ceiling must publish a consistent zero-demand snapshot: otherwise
      * telemetry/VOFA keep reporting the previous non-zero targets and twist
      * even though no PWM is being applied. */
@@ -997,6 +1026,68 @@ static void test_mahony(void)
     CHECK(isfinite(est.yaw));
 }
 
+/* ========================================================================== */
+/* 6. P0-3 strict stall safety: confirmed stall clears target/output and       */
+/*    stays latched (brake is applied by the App layer; controller outputs 0)  */
+/* ========================================================================== */
+
+static void test_stall_brake_latch(void)
+{
+    chassis_ctrl_config_t cfg;
+    chassis_ctrl_t ctrl;
+    chassis_ctrl_input_t in;
+    int i;
+
+    begin_test("stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery");
+
+    init_chassis_for_test(&ctrl, &cfg);
+    memset(&in, 0, sizeof(in));
+    in.ctrl_flags = (uint8_t)PROTO_CTRL_ENABLE;
+    in.vx_cmd = 1.0f;
+    in.max_pwm_pct = 100.0f;
+    chassis_ctrl_step(&ctrl, &in);
+    chassis_ctrl_step(&ctrl, &in);
+    chassis_ctrl_step(&ctrl, &in);
+    CHECK(ctrl.stall_mask == (uint8_t)PROTO_STALL_ALL);
+    for (i = 0; i < 4; ++i) {
+        CHECK(ctrl.pwm_out[i] == 0.0f);
+        CHECK(ctrl.pwm_raw[i] == 0.0f);
+        CHECK(ctrl.rpm_target[i] == 0.0f);
+        CHECK(ctrl.omega_target[i] == 0.0f);
+        CHECK(ctrl.wheel_pi[i].output == 0.0f);
+    }
+    CHECK(ctrl.vx_eff == 0.0f && ctrl.vy_eff == 0.0f && ctrl.wz_eff == 0.0f);
+
+    /* Wheel speed comes back while the old ENABLE + 1 m/s command is still present:
+     * strict policy must stay latched instead of resuming drive. */
+    for (i = 0; i < 4; ++i) {
+        in.wheel_rpm[i] = 100.0f;
+    }
+    for (i = 0; i < 4; ++i) {
+        chassis_ctrl_step(&ctrl, &in);
+    }
+    CHECK(ctrl.stall_mask == (uint8_t)PROTO_STALL_ALL);
+    for (i = 0; i < 4; ++i) {
+        CHECK(ctrl.pwm_out[i] == 0.0f);
+        CHECK(ctrl.rpm_target[i] == 0.0f);
+    }
+    CHECK(ctrl.vx_eff == 0.0f);
+
+    /* Only an explicit reset (App revoke) clears the controller latch; a fresh enable then drives. */
+    chassis_ctrl_reset(&ctrl);
+    CHECK(ctrl.stall_mask == 0U);
+    memset(&in, 0, sizeof(in));
+    in.ctrl_flags = (uint8_t)PROTO_CTRL_ENABLE;
+    in.vx_cmd = 1.0f;
+    in.max_pwm_pct = 100.0f;
+    for (i = 0; i < 4; ++i) {
+        in.wheel_rpm[i] = 100.0f;
+    }
+    chassis_ctrl_step(&ctrl, &in);
+    CHECK(ctrl.stall_mask == 0U);
+    CHECK(ctrl.pwm_out[0] != 0.0f);
+}
+
 int main(void)
 {
     int failed_before_mahony;
@@ -1016,6 +1107,7 @@ int main(void)
     test_stall_detector();
     test_chassis(0);
     test_chassis(1);
+    test_stall_brake_latch();
     failed_before_mahony = g_failures;
     test_mahony();
 

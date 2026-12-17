@@ -40,6 +40,9 @@ void app_shared_init(void)
     g_shared.motion.max_pwm_pct = 100.0f;
     g_shared.hmi_ui.hmi_bits = 0U;
     g_shared.hmi_ui.buzzer_mode = APP_BUZZER_SILENT;
+    /* Power-on is disarmed: the first accepted motion path is a later-batch
+     * pure-ENABLE handshake (zero demand, no SOFT_ESTOP). */
+    g_shared.host.stop_latched = 1U;
 
     app_critical_exit(crit);
 }
@@ -48,63 +51,132 @@ void app_shared_init(void)
 /* Host snapshot                                                              */
 /* -------------------------------------------------------------------------- */
 
-void app_shared_apply_cmd_base_vel_ex(const proto_cmd_base_vel_t *cmd,
-                                      uint32_t rx_ts_ms,
-                                      uint8_t batch_had_stop)
+static uint8_t cmd_base_vel_is_canonical_stop(const proto_cmd_base_vel_t *cmd)
+{
+    return ((cmd->vx_mm_s == 0) && (cmd->vy_mm_s == 0) && (cmd->wz_mrad_s == 0) &&
+            (cmd->ctrl_flags == 0U)) ? 1U : 0U;
+}
+
+static uint8_t cmd_base_vel_is_pure_enable(const proto_cmd_base_vel_t *cmd)
+{
+    return ((cmd->vx_mm_s == 0) && (cmd->vy_mm_s == 0) && (cmd->wz_mrad_s == 0) &&
+            ((cmd->ctrl_flags & (uint8_t)PROTO_CTRL_ENABLE) != 0U) &&
+            ((cmd->ctrl_flags & (uint8_t)PROTO_CTRL_SOFT_ESTOP) == 0U)) ? 1U : 0U;
+}
+
+void app_shared_begin_rx_batch(void)
+{
+    app_critical_state_t crit = app_critical_enter();
+    g_shared.host.rx_batch_id++;
+    app_critical_exit(crit);
+}
+
+static void host_store_zeroed_cmd_locked(const proto_cmd_base_vel_t *cmd, uint8_t flags)
+{
+    g_shared.host.cmd_base_vel = *cmd;
+    g_shared.host.cmd_base_vel.vx_mm_s = 0;
+    g_shared.host.cmd_base_vel.vy_mm_s = 0;
+    g_shared.host.cmd_base_vel.wz_mrad_s = 0;
+    g_shared.host.cmd_base_vel.ctrl_flags = flags;
+    g_shared.host.have_cmd_base_vel = 1U;
+}
+
+static void host_disarm_locked(void)
+{
+    g_shared.host.stop_latched = 1U;
+    g_shared.host.stop_batch_id = g_shared.host.rx_batch_id;
+    g_shared.host.cmd_vel_fresh_seen = 0U;
+    g_shared.host.brake_gen++;
+}
+
+void app_shared_apply_cmd_base_vel(const proto_cmd_base_vel_t *cmd, uint32_t rx_ts_ms)
 {
     app_critical_state_t crit;
     uint8_t is_soft_estop;
     uint8_t is_enable;
+    uint8_t is_canonical_stop;
+    uint8_t flags;
 
     if (cmd == NULL) {
         return;
     }
     is_soft_estop = ((cmd->ctrl_flags & (uint8_t)PROTO_CTRL_SOFT_ESTOP) != 0U) ? 1U : 0U;
     is_enable = ((cmd->ctrl_flags & (uint8_t)PROTO_CTRL_ENABLE) != 0U) ? 1U : 0U;
+    is_canonical_stop = cmd_base_vel_is_canonical_stop(cmd);
 
     crit = app_critical_enter();
-    /* Any valid 0x101 refreshes the link-layer heartbeat watchdog. */
+    /* Any valid 0x101 refreshes the link-layer heartbeat watchdog, even when its
+     * motion content is rejected by a latch below. */
     g_shared.host.last_hb_ms = rx_ts_ms;
     g_shared.host.hb_seen = 1U;
     g_shared.host.hb_frame_count++;
 
     if (is_soft_estop != 0U) {
-        g_shared.host.cmd_base_vel = *cmd;
-        g_shared.host.cmd_base_vel.vx_mm_s = 0;
-        g_shared.host.cmd_base_vel.vy_mm_s = 0;
-        g_shared.host.cmd_base_vel.wz_mrad_s = 0;
-        g_shared.host.cmd_base_vel.ctrl_flags =
-            (uint8_t)((cmd->ctrl_flags & (uint8_t)(~PROTO_CTRL_ENABLE)) | (uint8_t)PROTO_CTRL_SOFT_ESTOP);
-        g_shared.host.have_cmd_base_vel = 1U;
-        g_shared.host.cmd_vel_fresh_seen = 0U;
+        /* A soft e-stop always wins, regardless of ENABLE / speeds / seq. The
+         * persisted source bit is the authority, not cmd_base_vel (which later
+         * normal frames can never overwrite while the source is latched). */
+        flags = (uint8_t)((cmd->ctrl_flags & (uint8_t)(~PROTO_CTRL_ENABLE)) |
+                          (uint8_t)PROTO_CTRL_SOFT_ESTOP);
+        host_store_zeroed_cmd_locked(cmd, flags);
+        g_shared.host.soft_estop_source = 1U;
         g_shared.host.soft_estop_pending = 1U;
-        g_shared.host.brake_gen++;
-    } else if (is_enable == 0U) {
-        /* Explicit stop / disable: zero targets immediately; never clear a pending SOFT_ESTOP latch. */
-        g_shared.host.cmd_base_vel = *cmd;
-        g_shared.host.cmd_base_vel.vx_mm_s = 0;
-        g_shared.host.cmd_base_vel.vy_mm_s = 0;
-        g_shared.host.cmd_base_vel.wz_mrad_s = 0;
-        g_shared.host.have_cmd_base_vel = 1U;
-        g_shared.host.cmd_vel_fresh_seen = 0U;
-        g_shared.host.stop_req_pending = 1U;
-        g_shared.host.brake_gen++;
-    } else if ((batch_had_stop != 0U) || (g_shared.host.soft_estop_pending != 0U)) {
-        /* P0-2 protection: a normal ENABLE=1 frame in the same RX batch as a
-         * SOFT_ESTOP / STOP (or before Safety latches a pending SOFT_ESTOP)
-         * must NEVER overwrite the stop/estop state or re-enable motion. */
-    } else {
-        g_shared.host.cmd_base_vel = *cmd;
-        g_shared.host.have_cmd_base_vel = 1U;
-        g_shared.host.last_cmd_vel_ms = rx_ts_ms;
-        g_shared.host.cmd_vel_fresh_seen = 1U;
+        g_shared.host.soft_estop_batch_id = g_shared.host.rx_batch_id;
+        host_disarm_locked();
+        app_critical_exit(crit);
+        return;
     }
-    app_critical_exit(crit);
-}
 
-void app_shared_apply_cmd_base_vel(const proto_cmd_base_vel_t *cmd, uint32_t now_ms)
-{
-    app_shared_apply_cmd_base_vel_ex(cmd, now_ms, 0U);
+    if (g_shared.host.soft_estop_source != 0U) {
+        /* Soft-e-stop source latched: every non-SOFT_ESTOP frame is heartbeat-only
+         * except a canonical stop received in a strictly LATER RX batch, which is
+         * the explicit fresh revoke. Same-batch stops and ordinary disables never
+         * revoke the source. The ESTOP fault bit stays latched until CLEAR_FAULT. */
+        if (!((is_canonical_stop != 0U) &&
+              (g_shared.host.rx_batch_id != g_shared.host.soft_estop_batch_id))) {
+            app_critical_exit(crit);
+            return;
+        }
+        g_shared.host.soft_estop_source = 0U;
+    }
+
+    if (is_enable == 0U) {
+        /* STOP / disable (canonical or not): zero targets immediately, disarm.
+         * A non-canonical disable also disarms, but it never cleared a soft
+         * source above and cannot serve as the fresh-enable handshake later. */
+        host_store_zeroed_cmd_locked(cmd, (uint8_t)(cmd->ctrl_flags & (uint8_t)(~PROTO_CTRL_ENABLE)));
+        host_disarm_locked();
+        app_critical_exit(crit);
+        return;
+    }
+
+    /* ENABLE=1 frame. */
+    if (g_shared.host.stop_latched != 0U) {
+        /* Disarmed: only a pure-ENABLE handshake (all three speeds zero, no
+         * SOFT_ESTOP) from a strictly later batch may arm, and it arms at zero
+         * demand. Old/replayed ENABLE+velocity frames are heartbeat-only. */
+        if ((cmd_base_vel_is_pure_enable(cmd) != 0U) &&
+            (g_shared.host.rx_batch_id != g_shared.host.stop_batch_id)) {
+            host_store_zeroed_cmd_locked(cmd, cmd->ctrl_flags);
+            g_shared.host.last_cmd_vel_ms = rx_ts_ms;
+            g_shared.host.cmd_vel_fresh_seen = 1U;
+            g_shared.host.stop_latched = 0U;
+            g_shared.host.arm_batch_id = g_shared.host.rx_batch_id;
+        }
+        app_critical_exit(crit);
+        return;
+    }
+
+    /* Armed: motion is accepted only in a batch strictly later than the arming
+     * handshake (one RX drain cannot both arm and command motion). */
+    if (g_shared.host.rx_batch_id == g_shared.host.arm_batch_id) {
+        app_critical_exit(crit);
+        return;
+    }
+    g_shared.host.cmd_base_vel = *cmd;
+    g_shared.host.have_cmd_base_vel = 1U;
+    g_shared.host.last_cmd_vel_ms = rx_ts_ms;
+    g_shared.host.cmd_vel_fresh_seen = 1U;
+    app_critical_exit(crit);
 }
 
 void app_shared_apply_vision_trim(const proto_cmd_vision_trim_t *cmd, uint32_t now_ms)
@@ -212,28 +284,44 @@ uint8_t app_shared_take_clear_fault_event(void)
     return pending;
 }
 
-uint8_t app_shared_take_soft_estop_pending(void)
+void app_shared_ack_soft_estop_pending(void)
 {
     app_critical_state_t crit;
-    uint8_t pending;
 
     crit = app_critical_enter();
-    pending = g_shared.host.soft_estop_pending;
+    /* Acknowledge only the fault-evidence bit; soft_estop_source is a source
+     * latch revoked exclusively by a later-batch canonical stop. */
     g_shared.host.soft_estop_pending = 0U;
     app_critical_exit(crit);
-    return pending;
 }
 
-uint8_t app_shared_take_stop_req_pending(void)
+void app_shared_latch_stall(uint8_t wheel_mask)
 {
     app_critical_state_t crit;
-    uint8_t pending;
+    uint8_t mask = (uint8_t)(wheel_mask & (uint8_t)PROTO_STALL_ALL);
+
+    if (mask == 0U) {
+        return;
+    }
+    crit = app_critical_enter();
+    g_shared.host.stall_latched_mask |= mask;
+    g_shared.host.cmd_base_vel.vx_mm_s = 0;
+    g_shared.host.cmd_base_vel.vy_mm_s = 0;
+    g_shared.host.cmd_base_vel.wz_mrad_s = 0;
+    g_shared.host.cmd_base_vel.ctrl_flags =
+        (uint8_t)(g_shared.host.cmd_base_vel.ctrl_flags & (uint8_t)(~PROTO_CTRL_ENABLE));
+    g_shared.host.have_cmd_base_vel = 1U;
+    host_disarm_locked();
+    app_critical_exit(crit);
+}
+
+void app_shared_clear_stall_latch(void)
+{
+    app_critical_state_t crit;
 
     crit = app_critical_enter();
-    pending = g_shared.host.stop_req_pending;
-    g_shared.host.stop_req_pending = 0U;
+    g_shared.host.stall_latched_mask = 0U;
     app_critical_exit(crit);
-    return pending;
 }
 
 uint32_t app_shared_get_brake_gen(void)
@@ -269,8 +357,7 @@ void app_shared_clear_motion_enable(void)
     g_shared.host.cmd_base_vel.wz_mrad_s = 0;
     g_shared.host.cmd_base_vel.ctrl_flags =
         (uint8_t)(g_shared.host.cmd_base_vel.ctrl_flags & (uint8_t)(~PROTO_CTRL_ENABLE));
-    g_shared.host.cmd_vel_fresh_seen = 0U;
-    g_shared.host.brake_gen++;
+    host_disarm_locked();
     app_critical_exit(crit);
 }
 
@@ -283,8 +370,7 @@ void app_shared_force_disable_control(void)
     g_shared.host.cmd_base_vel.vy_mm_s = 0;
     g_shared.host.cmd_base_vel.wz_mrad_s = 0;
     g_shared.host.cmd_base_vel.ctrl_flags = 0U;
-    g_shared.host.cmd_vel_fresh_seen = 0U;
-    g_shared.host.brake_gen++;
+    host_disarm_locked();
     app_critical_exit(crit);
 }
 

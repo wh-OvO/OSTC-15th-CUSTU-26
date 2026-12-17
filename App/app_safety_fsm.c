@@ -18,6 +18,7 @@
 static uint8_t s_state;
 static uint8_t s_latched;
 static uint8_t s_stall_mask;
+static uint8_t s_stall_fault;
 static uint32_t s_last_can_events_seen;
 static app_safety_snapshot_t s_snap;
 
@@ -76,6 +77,7 @@ void app_safety_fsm_init(void)
     s_state = (uint8_t)PROTO_FSM_BOOT_CHECK;
     s_latched = 0U;
     s_stall_mask = 0U;
+    s_stall_fault = 0U;
     s_last_can_events_seen = 0U;
     memset(&s_snap, 0, sizeof(s_snap));
     s_snap.fsm_state = s_state;
@@ -89,15 +91,12 @@ void app_safety_fsm_step(uint32_t now_ms)
 {
     app_host_snapshot_t host;
     app_power_snapshot_t pwr;
-    app_motion_snapshot_t motion;
     app_imu_snapshot_t imu;
     app_hmi_snapshot_t hmi;
     app_system_health_t health;
     uint8_t clear_req;
     uint8_t hw_estop;
     uint8_t soft_estop;
-    uint8_t soft_estop_pending;
-    uint8_t stop_req_pending;
     uint8_t enable_req;
     uint8_t hb_fresh;
     uint8_t hb_timed_out;
@@ -120,19 +119,19 @@ void app_safety_fsm_step(uint32_t now_ms)
 
     app_shared_get_host(&host);
     app_shared_get_power(&pwr);
-    app_shared_get_motion(&motion);
     app_shared_get_imu(&imu);
     app_shared_get_hmi(&hmi);
     app_shared_get_health(&health);
     clear_req = app_shared_take_clear_fault_event();
-    soft_estop_pending = app_shared_take_soft_estop_pending();
-    stop_req_pending = app_shared_take_stop_req_pending();
 
     hw_estop = (hmi.initialized == 0U) ? 1U : ((hmi.estop_active != 0U) ? 1U : 0U);
-    soft_estop = ((soft_estop_pending != 0U) ||
+    /* Soft-e-stop comes from persistent shared-state latches. Their ack/take
+     * never clears the source; only a later-batch canonical stop does. */
+    soft_estop = ((host.soft_estop_source != 0U) ||
+                  (host.soft_estop_pending != 0U) ||
                   ((host.have_cmd_base_vel != 0U) &&
                    ((host.cmd_base_vel.ctrl_flags & (uint8_t)PROTO_CTRL_SOFT_ESTOP) != 0U))) ? 1U : 0U;
-    enable_req = ((stop_req_pending == 0U) &&
+    enable_req = ((host.stop_latched == 0U) &&
                   (soft_estop == 0U) &&
                   (host.have_cmd_base_vel != 0U) &&
                   ((host.cmd_base_vel.ctrl_flags & (uint8_t)PROTO_CTRL_ENABLE) != 0U)) ? 1U : 0U;
@@ -200,6 +199,11 @@ void app_safety_fsm_step(uint32_t now_ms)
             s_snap.hb_timeout_count++;
             app_shared_clear_motion_enable();
         }
+        if (host.soft_estop_pending != 0U) {
+            /* Fault evidence consumed: the source latch (if still set) keeps
+             * driving soft_estop=1 until a later-batch canonical stop. */
+            app_shared_ack_soft_estop_pending();
+        }
 
         if ((s_latched & (uint8_t)FSM_LATCHED_ESTOP_CLASS) != 0U) {
             (void)app_shared_bump_brake_gen();
@@ -244,6 +248,17 @@ void app_safety_fsm_step(uint32_t now_ms)
     if ((imu_fault_now != 0U) && ((s_latched & (uint8_t)PROTO_FAULT_IMU_ERR) == 0U)) {
         s_latched |= (uint8_t)PROTO_FAULT_IMU_ERR;
     }
+    if (host.soft_estop_pending != 0U) {
+        /* Fault evidence consumed only after the ESTOP latch above has been set. */
+        app_shared_ack_soft_estop_pending();
+    }
+
+    /* Confirmed stall reported by Task_Control (persistent host latch): sticky
+     * until an accepted CLEAR_FAULT. It is never derived from wheel recovery. */
+    if (host.stall_latched_mask != 0U) {
+        s_stall_fault = 1U;
+        s_stall_mask |= (uint8_t)(host.stall_latched_mask & (uint8_t)PROTO_STALL_ALL);
+    }
 
     /* Heartbeat timeout: strict >300 ms; zero targets, drop ENABLE, latch. */
     if (hb_timed_out != 0U) {
@@ -278,7 +293,8 @@ void app_safety_fsm_step(uint32_t now_ms)
     if (clear_req != 0U) {
         uint8_t preconditions_ok = ((hb_fresh != 0U) && (hw_estop == 0U) && (soft_estop == 0U)) ? 1U : 0U;
         if (preconditions_ok != 0U) {
-            uint8_t before = s_latched;
+            uint8_t before = (uint8_t)(s_latched |
+                                       ((s_stall_fault != 0U) ? (uint8_t)PROTO_FAULT_STALL_ANY : 0U));
 
             if ((s_latched & (uint8_t)PROTO_FAULT_ESTOP) != 0U) {
                 s_latched &= (uint8_t)(~PROTO_FAULT_ESTOP);
@@ -294,6 +310,11 @@ void app_safety_fsm_step(uint32_t now_ms)
             }
             if (((s_latched & (uint8_t)PROTO_FAULT_CAN_ERR) != 0U) && (can_fault_now == 0U)) {
                 s_latched &= (uint8_t)(~PROTO_FAULT_CAN_ERR);
+            }
+            if (s_stall_fault != 0U) {
+                s_stall_fault = 0U;
+                s_stall_mask = 0U;
+                app_shared_clear_stall_latch();
             }
             s_snap.last_fault_bits = before;
             s_snap.fault_clear_count++;
@@ -317,37 +338,30 @@ void app_safety_fsm_step(uint32_t now_ms)
         new_state = (uint8_t)PROTO_FSM_ESTOP_FAULT;
     } else if ((s_latched & (uint8_t)FSM_LATCHED_STOP_CLASS) != 0U) {
         new_state = (uint8_t)PROTO_FSM_SAFE_IDLE;
+    } else if (s_stall_fault != 0U) {
+        /* STALL_PROTECT is now a LATCHED BRAKE state: drive revoked, old targets
+         * cleared, all wheels actively braked, cleared only by CLEAR_FAULT. */
+        new_state = (uint8_t)PROTO_FSM_STALL_PROTECT;
     } else {
         uint8_t run_request = ((enable_req != 0U) && (cmd_vel_fresh != 0U) && (hb_fresh != 0U) &&
                                (hw_estop == 0U) && (soft_estop == 0U)) ? 1U : 0U;
 
-        if (run_request == 0U) {
-            new_state = (uint8_t)PROTO_FSM_SAFE_IDLE;
-        } else if ((s_state == (uint8_t)PROTO_FSM_ARMED_RUN) ||
-                   (s_state == (uint8_t)PROTO_FSM_STALL_PROTECT)) {
-            if ((motion.control_active != 0U) && (motion.stall_mask != 0U)) {
-                new_state = (uint8_t)PROTO_FSM_STALL_PROTECT;
-            } else {
-                new_state = (uint8_t)PROTO_FSM_ARMED_RUN;
-            }
-        } else {
-            new_state = (uint8_t)PROTO_FSM_ARMED_RUN;
-        }
+        new_state = (run_request != 0U) ? (uint8_t)PROTO_FSM_ARMED_RUN : (uint8_t)PROTO_FSM_SAFE_IDLE;
     }
 
     if (new_state == (uint8_t)PROTO_FSM_STALL_PROTECT) {
-        s_stall_mask = motion.stall_mask;
         if (s_stall_mask == 0U) {
             /* Defensive: cannot be in protection without a non-zero mask. */
             new_state = (uint8_t)PROTO_FSM_ARMED_RUN;
         }
-    } else {
+    } else if (s_stall_fault == 0U) {
         s_stall_mask = 0U;
     }
-    new_stall = s_stall_mask;
+    new_stall = (new_state == (uint8_t)PROTO_FSM_STALL_PROTECT) ? s_stall_mask : 0U;
     new_fault = (uint8_t)(s_latched |
-                          ((new_state == (uint8_t)PROTO_FSM_STALL_PROTECT) ? (uint8_t)PROTO_FAULT_STALL_ANY : 0U));
-    brake = ((new_state == (uint8_t)PROTO_FSM_SAFE_IDLE) || (new_state == (uint8_t)PROTO_FSM_ESTOP_FAULT)) ? 1U : 0U;
+                          ((s_stall_fault != 0U) ? (uint8_t)PROTO_FAULT_STALL_ANY : 0U));
+    /* Every state except ARMED_RUN holds the motors with active BRAKE. */
+    brake = (new_state == (uint8_t)PROTO_FSM_ARMED_RUN) ? 0U : 1U;
 
     s_state = new_state;
     if (brake != 0U) {

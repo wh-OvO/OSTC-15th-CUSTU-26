@@ -69,7 +69,6 @@ void chassis_ctrl_default_config(chassis_ctrl_config_t *config)
     config->stall_pwm_threshold_pct = CTRL_DEFAULT_STALL_PWM_PCT;
     config->stall_min_rpm = CTRL_DEFAULT_STALL_MIN_RPM;
     config->stall_hold_ms = CTRL_DEFAULT_STALL_HOLD_MS;
-    config->stall_derate_pwm_pct = CTRL_DEFAULT_STALL_DERATE_PCT;
     config->stall_limit_ratio = CTRL_DEFAULT_STALL_LIMIT_RATIO;
     config->stall_target_min_rpm = CTRL_DEFAULT_STALL_TARGET_MIN_RPM;
 
@@ -132,7 +131,39 @@ void chassis_ctrl_reset(chassis_ctrl_t *ctrl)
     ctrl->wz_meas = 0.0f;
     ctrl->ik_saturated = 0U;
     ctrl->stall_mask = 0U;
-    ctrl->stall_derated = 0U;
+    ctrl->stall_latched = 0U;
+}
+
+/* Clear every demand-side state so no old target, slew-limited twist, PID
+ * accumulator, current-loop hook or PWM candidate can leak into a later tick.
+ * Configuration and the latched stall flag are owned by the caller. */
+static void chassis_clear_drive_state(chassis_ctrl_t *ctrl)
+{
+    int i;
+
+    pid_reset(&ctrl->visual_x_pid);
+    pid_reset(&ctrl->visual_y_pid);
+    pid_reset(&ctrl->visual_yaw_pid);
+    pid_reset(&ctrl->heading_pid);
+    slew_limiter_reset(&ctrl->slew);
+    for (i = 0; i < 4; ++i) {
+        incremental_pi_clear(&ctrl->wheel_pi[i]);
+        current_loop_pi_clear(&ctrl->current_loop[i]);
+        stall_detector_reset(&ctrl->stall[i]);
+        ctrl->omega_target[i] = 0.0f;
+        ctrl->rpm_target[i] = 0.0f;
+        ctrl->pwm_raw[i] = 0.0f;
+        ctrl->pwm_out[i] = 0.0f;
+    }
+    ctrl->vx_des = 0.0f;
+    ctrl->vy_des = 0.0f;
+    ctrl->wz_des = 0.0f;
+    ctrl->vx_limited = 0.0f;
+    ctrl->vy_limited = 0.0f;
+    ctrl->wz_limited = 0.0f;
+    ctrl->vx_eff = 0.0f;
+    ctrl->vy_eff = 0.0f;
+    ctrl->wz_eff = 0.0f;
 }
 
 void chassis_ctrl_init(chassis_ctrl_t *ctrl, const chassis_ctrl_config_t *config)
@@ -162,7 +193,6 @@ void chassis_ctrl_init(chassis_ctrl_t *ctrl, const chassis_ctrl_config_t *config
     slew_limiter_init(&ctrl->slew, ctrl->slew_ax_max, ctrl->slew_ay_max, ctrl->slew_alpha_z_max);
 
     ctrl->push_pwm_pct = clamp_pct(fabsf(ctrl_finite_or(cfg->push_pwm_pct, CTRL_DEFAULT_PUSH_PWM_PCT)));
-    ctrl->stall_derate_pwm_pct = clamp_pct(fabsf(ctrl_finite_or(cfg->stall_derate_pwm_pct, CTRL_DEFAULT_STALL_DERATE_PCT)));
     {
         float ratio = ctrl_finite_or(cfg->stall_limit_ratio, CTRL_DEFAULT_STALL_LIMIT_RATIO);
         if (ratio <= 0.0f || ratio > 1.0f) {
@@ -211,7 +241,6 @@ void chassis_ctrl_step(chassis_ctrl_t *ctrl, const chassis_ctrl_input_t *input)
     float meas_yaw;
     float max_pwm;
     float base_limit;
-    float final_limit;
     float candidates[4];
     uint8_t mask = 0U;
     uint8_t outer_now;
@@ -229,6 +258,12 @@ void chassis_ctrl_step(chassis_ctrl_t *ctrl, const chassis_ctrl_input_t *input)
     if ((input->ctrl_flags & (uint8_t)PROTO_CTRL_ENABLE) == 0U ||
         (input->ctrl_flags & (uint8_t)PROTO_CTRL_SOFT_ESTOP) != 0U) {
         chassis_ctrl_reset(ctrl);
+        return;
+    }
+    if (ctrl->stall_latched != 0U) {
+        /* Latched stall trip: no target, no integrator wind-up, no output. Wheel
+         * recovery or a continued ENABLE command changes nothing here; only an
+         * explicit chassis_ctrl_reset() (App revoke / CLEAR_FAULT path) clears it. */
         return;
     }
 
@@ -353,28 +388,12 @@ void chassis_ctrl_step(chassis_ctrl_t *ctrl, const chassis_ctrl_input_t *input)
     }
 
     if (max_pwm <= 0.0f) {
-        for (i = 0; i < 4; ++i) {
-            incremental_pi_clear(&ctrl->wheel_pi[i]);
-            current_loop_pi_clear(&ctrl->current_loop[i]);
-            stall_detector_reset(&ctrl->stall[i]);
-            ctrl->omega_target[i] = 0.0f;
-            ctrl->rpm_target[i] = 0.0f;
-            ctrl->pwm_raw[i] = 0.0f;
-            ctrl->pwm_out[i] = 0.0f;
-        }
-        ctrl->vx_eff = 0.0f;
-        ctrl->vy_eff = 0.0f;
-        ctrl->wz_eff = 0.0f;
+        chassis_clear_drive_state(ctrl);
         ctrl->stall_mask = 0U;
-        ctrl->stall_derated = 0U;
         return;
     }
 
-    /* If a stall was latched on the previous tick, drive this tick only with
-     * the derated ceiling so the protection loop cannot chatter. */
-    base_limit = ((ctrl->stall_mask != 0U) && (ctrl->stall_derate_pwm_pct < max_pwm))
-                     ? ctrl->stall_derate_pwm_pct
-                     : max_pwm;
+    base_limit = max_pwm;
 
     for (i = 0; i < 4; ++i) {
         float raw = incremental_pi_step_limited(&ctrl->wheel_pi[i],
@@ -410,13 +429,18 @@ void chassis_ctrl_step(chassis_ctrl_t *ctrl, const chassis_ctrl_input_t *input)
         }
     }
     ctrl->stall_mask = mask;
-
-    final_limit = base_limit;
-    if (mask != 0U && ctrl->stall_derate_pwm_pct < final_limit) {
-        final_limit = ctrl->stall_derate_pwm_pct;
+    if (mask != 0U) {
+        /* Confirmed wheel stall (uncalibrated bench detector): hard trip.
+         * Never apply a 20 % "hold" torque and never auto-resume on wheel-speed
+         * recovery. Clear all demand-side state, keep pwm_out at zero and latch
+         * stall_latched until chassis_ctrl_reset(). The App layer maps this to
+         * active BRAKE on all four wheels and a persistent fault latch. */
+        chassis_clear_drive_state(ctrl);
+        ctrl->stall_mask = mask;
+        ctrl->stall_latched = 1U;
+        return;
     }
     for (i = 0; i < 4; ++i) {
-        ctrl->pwm_out[i] = ctrl_sym_clampf(candidates[i], final_limit);
+        ctrl->pwm_out[i] = ctrl_sym_clampf(candidates[i], max_pwm);
     }
-    ctrl->stall_derated = ((mask != 0U) || (final_limit < max_pwm)) ? 1U : 0U;
 }

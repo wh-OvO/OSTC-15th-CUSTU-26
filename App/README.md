@@ -9,7 +9,7 @@
 | `app_config.h` | 统一编译宏入口：`APP_IMU_BACKEND`=`WIT_UART`/`SPI2_ICM42688`、`APP_MECANUM_LAYOUT`=`TOP_X`/`CONTACT_X`、`APP_ENABLE_VOFA_STREAM`；映射为 BSP/Control 能识别的宏，并集中任务周期与观测/标定常量 |
 | `app_rtos_port.h` | `USE_FREERTOS` 时引入真实 `FreeRTOS.h/task.h/semphr.h/queue.h`；否则提供同签名零开销封装（无任务、无调度、无动态内存），供主机/ARM 静态构建与确定性逐步仿真 |
 | `app_shared_state.h/.c` | 线程安全黑板：主机指令/心跳、编码器、控制器输出、里程计、IMU、电源、HMI 原始/UI、安全状态、CAN 健康、诊断计数。全部整块结构体临界区拷贝，零动态内存 |
-| `app_safety_fsm.h/.c` | 五态安全/执行状态机 `BOOT_CHECK → SAFE_IDLE → ARMED_RUN → STALL_PROTECT / ESTOP_FAULT`，严格对齐 `Protocol/protocol_types.h` 与 `docs/03` 第 6 节 |
+| `app_safety_fsm.h/.c` | 五态安全/执行状态机 `BOOT_CHECK → SAFE_IDLE → ARMED_RUN → STALL_PROTECT / ESTOP_FAULT`；状态码对齐 `Protocol/protocol_types.h`，`STALL_PROTECT` 自 2026-12-18 安全批次起是**锁存主动制动**（不驱动、需 `CLEAR_FAULT`）|
 | `app_tasks.h/.c` | 七个任务入口 + 七个可独立调用的 `app_task_xxx_step(now_ms)` 决策核心 |
 | `app_entry.h/.c` | `App_Init(const bsp_handles_t *)`、`App_StartRTOS(void)`、`App_GetStackWatermarks(out_words[7])` |
 | `tests/test_app_integration.c` | 真实 Protocol+Control+BSP+App 全栈闭环集成测试（主机 `clang-cl /W4 /WX`） |
@@ -25,7 +25,7 @@
 | 任务（线程名） | 优先级枚举（数值） | 周期 | 栈（words / bytes） | step 核心函数 | 主要职责 |
 |---|---|---:|---:|---|---|
 | `Task_Safety`（`Safety`） | `REALTIME` = `tskIDLE_PRIORITY+5`（5） | 10 ms | 512 / 2048 | `app_task_safety_step` | `bsp_hmi_poll()` 消抖/按键边沿、`bsp_power_adc_get()`、CAN Bus-Off 检测与限速恢复、`app_safety_fsm_step()`、失能态硬保底 `bsp_motor_brake_all()` |
-| `Task_Control`（`Control`） | `HIGH` = +4（4） | 5 ms `vTaskDelayUntil` | 1024 / 4096 | `app_task_control_step` | `bsp_encoder_update_all(0.005f)` → 汇总轮速 → `chassis_ctrl_step()` → `pwm_pct` 限幅到 ±100 并归一为 `[-1,+1]` → `bsp_motor_set_duty()`；非 `ARMED_RUN/STALL_PROTECT` 立即 `chassis_ctrl_reset()`+刹车 |
+| `Task_Control`（`Control`） | `HIGH` = +4（4） | 5 ms `vTaskDelayUntil` | 1024 / 4096 | `app_task_control_step` | `bsp_encoder_update_all(0.005f)` → 汇总轮速 → `chassis_ctrl_step()` → `pwm_pct` 限幅到 ±100 并归一为 `[-1,+1]` → `bsp_motor_set_duty()`；非 `ARMED_RUN` 立即 `chassis_ctrl_reset()`+刹车；控制器确认失速时 `app_shared_latch_stall()` + 四轮主动 BRAKE，不写 duty |
 | `Task_IMU_Odom`（`IMU_Odo`） | `ABOVE_NORMAL` = +3（3） | 5 ms | 1024 / 4096 | `app_task_imu_odom_step` | `bsp_imu_read()`；SPI2 后端做 16 样本静止零偏标定后送 `mahony_update()`，发布融合航向与补偿后 `yaw_rate`；`odom_update()` 融合四轮正运动学与 IMU；原子消费 0x102 视觉事件与 0x103 `RESET_ODOM` |
 | `Task_Comm_Rx`（`CommRx`） | `ABOVE_NORMAL` = +3（3） | 5 ms 轮询（BSP CAN RX 环无锁 SPSC，捕获上限 64 帧/次） | 768 / 3072 | `app_task_comm_rx_step` | 消费 `bsp_can1_receive()`；可选 `bsp_uart1_read()`→`proto_uart_parser_feed()`；仅经 `proto_can_unpack_*` 校验通过的 0x101/0x104 才在 applier 内刷新心跳时间戳 |
 | `Task_Comm_Tx`（`CommTx`） | `NORMAL` = +2（2） | 10 ms 节拍 | 512 / 2048 | `app_task_comm_tx_step` | 50 Hz 发 0x201/0x202/0x203；0x204 每 50 ms + 状态/故障/堵转/HMI 变化或 `event_seq` 变化立即额外发送（不等 50 ms 周期） |
@@ -67,16 +67,24 @@ HMI 位：`hmi_bits.bit0=START_BTN` 为消抖后 PE3 电平；`bit1=TEAM_IS_WHIT
 | 场景 | 实际行为 |
 |---|---|
 | `BOOT_CHECK` | 每 10 ms 检查 BSP 句柄/电机已初始化且 PA15 `ODR` 为高；急停已有效或 3S 有效采样 `<10.5 V` → 立刻刹车并锁存进入 `ESTOP_FAULT`；ADC 尚未有效 → 保持 `BOOT_CHECK` 且刹车等待；通过后先到 `SAFE_IDLE`（不会直接跳 `ARMED_RUN`） |
-| `SAFE_IDLE` | 每步 `bsp_motor_brake_all()`；无锁存故障、心跳新鲜且最新合法 0x101 含 `ENABLE` → `ARMED_RUN`；`ENABLE=0` 立即回 `SAFE_IDLE`、目标清零；无锁存故障时 `CLEAR_FAULT` 也会清空 `ctrl_flags` |
-| `ARMED_RUN` | Task_Control 正常串级闭环；`motion.control_active && motion.stall_mask!=0` → `STALL_PROTECT`，置 `fault_bits.STALL_ANY` 与 `stall_mask`，`event_seq++`；控制器自身已把 PWM 降到 `CTRL_DEFAULT_STALL_DERATE_PCT=20%`，App 再做一次 ±0.20 duty 防御限幅 |
-| `STALL_PROTECT` | 不直接刹车，继续以限矩输出运行检测器；控制器 `stall_mask` 变为 0（实测 `|rpm|>=15 rpm` 解除）且仍满足使能/心跳 → 自动回 `ARMED_RUN` 并清 `STALL_ANY/stall_mask`；这不算“锁存故障”，所以不需要 `CLEAR_FAULT`。若期间断链/失能/急停则按优先级落到对应安全态并清堵转位 |
+| `SAFE_IDLE` | 每步 `bsp_motor_brake_all()`；无锁存故障、心跳新鲜、`host.stop_latched==0` 且最新被接受的 0x101 含 `ENABLE` → `ARMED_RUN`；`ENABLE=0` 立即回 `SAFE_IDLE`、目标清零并置 `stop_latched`；无锁存故障时 `CLEAR_FAULT` 也会清空 `ctrl_flags` 并置 `stop_latched` |
+| `ARMED_RUN` | Task_Control 正常串级闭环（只有此状态允许驱动）；控制器确认失速（`chassis_ctrl.stall_latched`，PWM/目标立即归零）时 Task_Control 调 `app_shared_latch_stall()`（清速度、清 ENABLE、清运动时效、`stop_latched=1`、`brake_gen++`）并 `bsp_motor_brake_all()` 四轮主动 BRAKE；FSM 下一拍锁存 `STALL_PROTECT`、`fault_bits.STALL_ANY` 与 `stall_mask`，`event_seq++` |
+| `STALL_PROTECT` | **锁存主动制动态，不再驱动**：`task_motion_state_allows_drive()` 仅允许 `ARMED_RUN`；旧目标/积分/斜坡/电流环候选已清零，四轮 AT8236 `BRAKE`（IN1=IN2=1）。轮速恢复或旧 ENABLE/速度帧持续到来都不会自动解除；只有 fresh heartbeat + 无急停的合法 `CLEAR_FAULT` 清 `STALL_ANY/stall_mask` 并强制 `ctrl_flags=0`，随后仍需新批**纯 ENABLE 握手**、再后一批运动帧才恢复驱动。45%/0.80×C_eff、15 rpm、120 ms 是未标定台架初值；只识别轮轴无响应，不识别打滑 |
 | 心跳超时 | `(uint32_t)(now_ms - last_hb_ms) > 300` 严格大于：300 ms 不触发、301 ms 触发。首次超时清零 vx/vy/wz、清 `ENABLE`（不抹掉 `SOFT_ESTOP` 位）、锁存 `FAULT_HB_TIMEOUT`、FSM 内直接 `bsp_motor_brake_all()`、进入 `SAFE_IDLE`、`event_seq++`。`Task_Comm_Tx` 下一 10 ms 节拍看到 `event_seq` 变化立刻额外发 0x204（测试在安全 step 后同一时间戳直接调 TX 验证事件帧不依赖 50 ms 周期） |
 | 硬件急停 | 消抖后 `hmi.estop_active`（PE0 常闭断开/断线为高）与最新 `SOFT_ESTOP` 任一有效 → 锁存 `FAULT_ESTOP`、`ESTOP_FAULT`、立即刹车、事件 0x204。BSP HMI 3 次一致消抖（10 ms 周期）使实际响应 20~30 ms。释放源后故障位仍锁存，必须显式清除 |
-| 软件急停 | 合法 0x101 带 `PROTO_CTRL_SOFT_ESTOP` → 同上进入 `ESTOP_FAULT`；**不清除**最新 `ctrl_flags`。只要最新 0x101 仍带 `SOFT_ESTOP`，`CLEAR_FAULT` 判为无效并累计 `clear_rejected_count`。上位机须先发一条 `SOFT_ESTOP=0` 的新 0x101 撤销请求，再发带 `PROTO_CMD_FLAG_CLEAR_FAULT` 的 0x103，且心跳新鲜 |
+| 软件急停 | 任一合法 0x101 带 `PROTO_CTRL_SOFT_ESTOP` → 置持久 `soft_estop_source`（并置 `soft_estop_pending` 供 Safety 锁存故障）→ 同上进入 `ESTOP_FAULT`；同批/后续批的普通 ENABLE、速度帧、非规范停令都只是心跳，不覆盖该锁存。只有**后续新批**的规范停令（`vx=vy=wz=0` 且 `ctrl_flags==0`）撤销 `soft_estop_source`；故障位仍锁存，须心跳新鲜 + `PROTO_CMD_FLAG_CLEAR_FAULT` 才清除，之后还要新批纯 ENABLE 握手才能再武装 |
 | 3S 欠压 | BSP 以 16 点移动平均和内部滞回维护 `low_voltage`（`<10500 mV` 置位、`>10800 mV` 清除）。FSM 在 `valid && (vbat<10500mV || low_voltage)` 时锁存 `FAULT_LOW_VOLT`、进入 `ESTOP_FAULT`、立即刹车、事件 0x204。10.5~10.8 V 区间内 BSP 保持置位，`uv_recovered` 要求 `!low_voltage && vbat>10800mV`；源恢复后仍不复位，需新鲜心跳 + `CLEAR_FAULT` |
-| `CLEAR_FAULT` | 每次 FSM step 原子取出单次事件；仅当 `hb_fresh && !hw_estop && !soft_estop` 才接受，否则丢弃并计 `clear_rejected_count`（不会排队到以后生效）。接受后逐个只清“源已消失”的锁存位：急停两源已撤销；欠压需 `uv_recovered`；心跳需新鲜；CAN/IMU 需当前源正常。无论如何强制 `ctrl_flags=0`、速度清零、回 `SAFE_IDLE`（若欠压/其它源仍在则留在对应故障态）；下一次 `ARMED_RUN` 必须等待**新的**合法 0x101 带 `ENABLE` |
+| `CLEAR_FAULT` | 每次 FSM step 原子取出单次事件；仅当 `hb_fresh && !hw_estop && !soft_estop` 才接受，否则丢弃并计 `clear_rejected_count`（不会排队到以后生效）。接受后逐个只清“源已消失”的锁存位：急停两源已撤销（软急停源只能由后续新批规范停令撤销，同批停令/普通失能不算）；欠压需 `uv_recovered`；心跳需新鲜；CAN/IMU 需当前源正常；已确认失速清 `host.stall_latched_mask` 与 FSM 的 `STALL_ANY`。无论如何强制 `ctrl_flags=0`、速度清零、`stop_latched=1`、回 `SAFE_IDLE`（若欠压/其它源仍在则留在对应故障态）；下一次 `ARMED_RUN` 必须等待新批**纯 ENABLE 握手**（ENABLE=1、三速全 0、无 SOFT_ESTOP），握手后下一批的 ENABLE 运动帧才被接受 |
 
-**优先级**：锁存 `ESTOP|LOW_VOLT` → `ESTOP_FAULT`；否则锁存 `HB_TIMEOUT|CAN_ERR|IMU_ERR` → `SAFE_IDLE`（输出零）；否则 `stall_mask!=0` → `STALL_PROTECT`；否则 `ENABLE && hb_fresh && !hw_estop && !soft_estop` → `ARMED_RUN`；否则 `SAFE_IDLE`。
+**0x101 接收锁存（跨批/跨任务拍，不改 8 帧字节）**：`app_shared_begin_rx_batch()` 在每次 `app_task_comm_rx_step()` 排空时自增 `rx_batch_id`。任何合法 0x101 只保证刷新链路心跳；运动内容按下述持久锁存筛选（`App/app_shared_state.c`）：
+
+- `SOFT_ESTOP` 恒置 `soft_estop_source`、`soft_estop_pending`、`stop_latched` 并 `brake_gen++`；源锁存只被**严格后续批**的规范停令撤销，`Task_Safety` 的 ack 只清 `soft_estop_pending`。
+- 任意 `ENABLE=0` 清三速、置 `stop_latched` 并 `brake_gen++`，不清软急停源。
+- `stop_latched` 期间只有**严格后续批**的纯 ENABLE 握手能解除并置 `arm_batch_id`（上电默认 `stop_latched=1`）；同批或旧批的 ENABLE/速度帧被拒收且不刷新 `last_cmd_vel_ms`。
+- 握手后只有 `rx_batch_id != arm_batch_id` 的 ENABLE 运动帧才被接受，同批 `[握手, 运动]` 只武装到零目标；超时/HB 故障/CLEAR/失速由 FSM/Control 调 `app_shared_clear_motion_enable()` / `force_disable_control()` / `latch_stall()` 重新置位 `stop_latched`。
+- 未做（仍待确认/后续 P0）：基于编码器的零速许可 `ZERO_RPM/T_zero`、0x101/0x103 序号与队列年龄门、`T_param`、CAN-only/关闭 UART1 备份入口等完整 V1+ 门；本批只封可复现的跨批静默复动与失速 20% 继续驱动。
+
+**优先级**：锁存 `ESTOP|LOW_VOLT` → `ESTOP_FAULT`；否则锁存 `HB_TIMEOUT|CAN_ERR|IMU_ERR` → `SAFE_IDLE`（输出零）；否则 `s_stall_fault`（由 `host.stall_latched_mask` 持久锁存）→ `STALL_PROTECT`（输出零 + 主动 BRAKE，`fault_bits` 含 `STALL_ANY`）；否则 `run_request` → `ARMED_RUN`；否则 `SAFE_IDLE`。
 
 **协议中另外两个故障位的落地（实现有代码、主机集成测试未逐项注入）**：
 
@@ -94,7 +102,7 @@ HMI 位：`hmi_bits.bit0=START_BTN` 为消抖后 PE3 电平；`bit1=TEAM_IS_WHIT
 - `app_shared_state.c` 内只有一个静态 `shared_internal_t`，**无 `malloc/free`、无递归锁、无阻塞 API**。所有 `app_shared_get_*` / `app_shared_set_*`、事件 take、指令 applier、诊断计数都在 `app_critical_enter()/app_critical_exit()` 内完成整块结构体拷贝或字段组更新。
 - `app_rtos_port.h` 映射：`USE_FREERTOS` → `taskENTER_CRITICAL()/taskEXIT_CRITICAL()`（Cortex-M 端口自动保存/恢复 BASEPRI，支持嵌套）；裸机/桩构建 → `bsp_enter_critical()/bsp_exit_critical()`（真实 HAL 下保存/恢复 PRIMASK；stub 下空操作）。
 - 主机指令 `0x101` applier 在同一临界区内一起更新 `cmd_base_vel`、`last_hb_ms`、`hb_seen`、`hb_frame_count`；FSM 一次 `app_shared_get_host()` 得到一致快照。电源快照把 `valid/vbat_mv/low_voltage` 一起拷贝；运动快照把 `control_active/stall_mask/...` 一起拷贝，避免半更新撕裂。
-- `app_shared_take_*` 在同一临界区内读取值并清除 pending 标志，视觉事件/复位事件/清故障事件恰好消费一次。`app_shared_clear_motion_enable()` 与 `app_shared_force_disable_control()` 是 FSM 对共享指令快照的受控修改，同样整块加锁。
+- `app_shared_take_*` 在同一临界区内读取值并清除一次性事件（视觉/复位/清故障）；它们不触碰安全锁存。`app_shared_ack_soft_estop_pending()` 只清软急停的“待 Safety 锁存”证据位，`soft_estop_source` 只能由后续新批规范停令清除。`app_shared_clear_motion_enable()`、`app_shared_force_disable_control()`、`app_shared_latch_stall()` 是 Control/FSM 对共享指令快照的受控修改，均置 `stop_latched` 并整块加锁；`app_shared_clear_stall_latch()` 仅由接受 `CLEAR_FAULT` 的 FSM 调用。
 - 所有临界区只做固定上限的短拷贝/算术，无循环等待、无 Flash 写、无日志、无动态分配；`app_shared_get_all()`（诊断/测试用整板拷贝）也只是一次有界 `memcpy` 级别操作。任务各自拥有的控制器/里程计/Mahony/解析器状态只被本任务访问，不经黑板共享；它们的结果通过快照发布。
 - BSP 内部的电机 CCR 对、CAN TX 队列/RX SPSC 环、USART1/3 环、HMI 状态、ADC 快照、I2C 统计各自已有 BSP 临界区/原子操作；App 不越过 BSP 修改这些内部状态。`App`/`Core` 未新增任何 HAL 强回调，因此不存在与 BSP 回调重复定义或 ISR 中调用非 FromISR API 的冲突。
 

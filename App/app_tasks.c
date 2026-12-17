@@ -99,8 +99,8 @@ static float task_clampf(float value, float lo, float hi)
 
 static uint8_t task_motion_state_allows_drive(uint8_t state)
 {
-    return ((state == (uint8_t)PROTO_FSM_ARMED_RUN) ||
-            (state == (uint8_t)PROTO_FSM_STALL_PROTECT)) ? 1U : 0U;
+    /* Only ARMED_RUN may drive. STALL_PROTECT is a latched active-brake state. */
+    return (state == (uint8_t)PROTO_FSM_ARMED_RUN) ? 1U : 0U;
 }
 
 /* ========================================================================== */
@@ -235,18 +235,25 @@ static app_motion_snapshot_t g_motion;
 
 static void control_publish_inactive(uint32_t now_ms)
 {
+    app_host_snapshot_t host;
+    uint8_t stall_mask;
     uint8_t i;
 
     (void)chassis_ctrl_reset(&g_ctrl);
     (void)bsp_motor_brake_all();
+    /* Keep the persistent confirmed-stall latch visible in the motion snapshot
+     * while braking; it clears only when Task_Safety accepts CLEAR_FAULT. */
+    app_shared_get_host(&host);
+    stall_mask = (uint8_t)(host.stall_latched_mask & (uint8_t)PROTO_STALL_ALL);
     g_motion.timestamp_ms = now_ms;
     g_motion.update_count++;
     g_motion.tick_count = g_ctrl.tick_count;
     g_motion.active_ctrl_flags = 0U;
     g_motion.control_active = 0U;
     g_motion.yaw_lock_active = 0U;
-    g_motion.stall_mask = 0U;
+    g_motion.stall_mask = stall_mask;
     g_motion.stall_derated = 0U;
+    g_motion.stall_latched = (stall_mask != 0U) ? 1U : 0U;
     g_motion.vx_eff_m_s = 0.0f;
     g_motion.vy_eff_m_s = 0.0f;
     g_motion.wz_eff_rad_s = 0.0f;
@@ -295,13 +302,25 @@ void app_task_control_step(uint32_t now_ms)
     }
     app_shared_set_encoder(&enc);
 
-    /* 2) Only ARMED_RUN and STALL_PROTECT may drive the power stage. */
+    /* 2) Only ARMED_RUN may drive the power stage. STALL_PROTECT is a latched
+     *    active-brake state; the host stall latch is owned by Task_Safety's
+     *    CLEAR_FAULT path. */
     app_shared_get_safety(&safe);
     app_shared_get_host(&host);
     gen0 = host.brake_gen;
+    if ((host.stall_latched_mask == 0U) && (g_ctrl.stall_latched != 0U)) {
+        /* CLEAR_FAULT accepted by Safety cleared the persistent stall latch:
+         * drop the controller's local trip so a later fresh enable is clean.
+         * (While disarmed the gate below only calls control_publish_inactive,
+         * which also resets the controller.) */
+        (void)chassis_ctrl_reset(&g_ctrl);
+    }
     host_allows_drive = ((host.have_cmd_base_vel != 0U) &&
+                         (host.stop_latched == 0U) &&
+                         (host.soft_estop_source == 0U) &&
                          (host.soft_estop_pending == 0U) &&
-                         (host.stop_req_pending == 0U) &&
+                         (host.stall_latched_mask == 0U) &&
+                         (g_ctrl.stall_latched == 0U) &&
                          ((host.cmd_base_vel.ctrl_flags & (uint8_t)PROTO_CTRL_ENABLE) != 0U) &&
                          ((host.cmd_base_vel.ctrl_flags & (uint8_t)PROTO_CTRL_SOFT_ESTOP) == 0U)) ? 1U : 0U;
 #if (APP_CMD_VEL_TIMEOUT_MS > 0U)
@@ -361,8 +380,9 @@ void app_task_control_step(uint32_t now_ms)
     out.vy_eff_m_s = g_ctrl.vy_eff;
     out.wz_eff_rad_s = g_ctrl.wz_eff;
     out.stall_mask = g_ctrl.stall_mask;
-    out.stall_derated = g_ctrl.stall_derated;
-    out.control_active = 1U;
+    out.stall_derated = 0U;              /* legacy derate field: always 0 in strict mode */
+    out.stall_latched = g_ctrl.stall_latched;
+    out.control_active = (g_ctrl.stall_latched != 0U) ? 0U : 1U;
 
     for (i = 0U; i < APP_WHEEL_COUNT; i++) {
         float pct = g_ctrl.pwm_out[i];
@@ -375,13 +395,24 @@ void app_task_control_step(uint32_t now_ms)
         }
         pct = task_clampf(pct, -100.0f, 100.0f);
         duty = pct * 0.01f;
-        if (safe.fsm_state == (uint8_t)PROTO_FSM_STALL_PROTECT) {
-            /* Defence in depth on top of the controller's own stall derating. */
-            duty = task_clampf(duty, -APP_SAFETY_STALL_DERATE, APP_SAFETY_STALL_DERATE);
-            pct = duty * 100.0f;
-        }
         out.pwm_out_pct[i] = pct;
         out.pwm_duty[i] = duty;
+    }
+
+    if (g_ctrl.stall_latched != 0U) {
+        /* Confirmed wheel stall: App-level persistent revoke + active BRAKE on
+         * all four wheels (AT8236 BRAKE, IN1=IN2=1). Nothing is written to the
+         * duty path. app_shared_latch_stall() atomically clears velocity,
+         * ENABLE and the motion-fresh flag, sets stop_latched and bumps
+         * brake_gen; only an accepted CLEAR_FAULT + pure-ENABLE handshake can
+         * re-enable afterwards. */
+        app_shared_latch_stall(g_ctrl.stall_mask);
+        (void)bsp_motor_brake_all();
+        app_shared_diag_add(APP_DIAG_STALL_BRAKE_LATCH, 1U);
+        g_motion = out;
+        app_shared_set_motion(&g_motion);
+        APP_PROF_END(BSP_DWT_SLOT_CONTROL);
+        return;
     }
 
     /* Terminal preemption guard (brake_gen + live FSM/host re-check inside a
@@ -403,8 +434,9 @@ void app_task_control_step(uint32_t now_ms)
         app_shared_get_host(&host_now);
         if ((host_now.brake_gen != gen0) ||
             (task_motion_state_allows_drive(safe_now.fsm_state) == 0U) ||
+            (host_now.stop_latched != 0U) ||
+            (host_now.soft_estop_source != 0U) ||
             (host_now.soft_estop_pending != 0U) ||
-            (host_now.stop_req_pending != 0U) ||
             ((host_now.cmd_base_vel.ctrl_flags & (uint8_t)PROTO_CTRL_ENABLE) == 0U) ||
             ((host_now.cmd_base_vel.ctrl_flags & (uint8_t)PROTO_CTRL_SOFT_ESTOP) != 0U)) {
             commit_ok = 0U;
@@ -682,7 +714,7 @@ static proto_uart_parser_t g_uart_parser;
  * Heartbeat timestamps are refreshed exclusively inside the 0x101/0x104
  * appliers, so invalid/other frames can never feed the watchdog. */
 static uint8_t comm_rx_dispatch(uint16_t std_id, const uint8_t *data, uint8_t dlc,
-                                uint32_t rx_ts_ms, uint8_t *batch_had_stop)
+                                uint32_t rx_ts_ms)
 {
     if ((data == NULL) || (dlc != (uint8_t)PROTO_CAN_DLC)) {
         return 0U;
@@ -691,14 +723,9 @@ static uint8_t comm_rx_dispatch(uint16_t std_id, const uint8_t *data, uint8_t dl
     case PROTO_ID_CMD_BASE_VEL: {
         proto_cmd_base_vel_t msg;
         if (proto_can_unpack_cmd_base_vel(data, (size_t)dlc, &msg) == PROTO_OK) {
-            uint8_t had_stop = (batch_had_stop != NULL) ? *batch_had_stop : 0U;
-            if (((msg.ctrl_flags & (uint8_t)PROTO_CTRL_SOFT_ESTOP) != 0U) ||
-                ((msg.ctrl_flags & (uint8_t)PROTO_CTRL_ENABLE) == 0U)) {
-                if (batch_had_stop != NULL) {
-                    *batch_had_stop = 1U;
-                }
-            }
-            app_shared_apply_cmd_base_vel_ex(&msg, rx_ts_ms, had_stop);
+            /* All same-batch / cross-batch / cross-task precedence is persisted
+             * in the shared host snapshot (app_shared_apply_cmd_base_vel). */
+            app_shared_apply_cmd_base_vel(&msg, rx_ts_ms);
             app_shared_diag_add(APP_DIAG_RX_CMD_101, 1U);
             return 1U;
         }
@@ -743,11 +770,15 @@ void app_task_comm_rx_step(uint32_t now_ms)
     uint32_t guard = 0U;
     uint32_t valid_n = 0U;
     uint32_t invalid_n = 0U;
-    uint8_t batch_had_stop = 0U;
     uint8_t buf[32];
     uint32_t n;
     uint32_t i;
     APP_PROF_BEGIN();
+
+    /* One drain call = one ingestion batch. Every frame below shares this
+     * rx_batch_id; stop-revoke and pure-enable handshakes are accepted only
+     * from strictly later batches, regardless of how Task_Safety preempts. */
+    app_shared_begin_rx_batch();
 
     /* Primary channel: CAN1. Bound the work per activation so RX can never
      * starve Task_Control even under a flood. */
@@ -760,7 +791,7 @@ void app_task_comm_rx_step(uint32_t now_ms)
         uint32_t rx_ts = (q_age < 0x80000000UL) ? (uint32_t)(now_ms - q_age) : now_ms;
         guard++;
         app_shared_diag_add(APP_DIAG_RX_CAN_FRAME, 1U);
-        if (comm_rx_dispatch(f.std_id, f.data, f.dlc, rx_ts, &batch_had_stop) != 0U) {
+        if (comm_rx_dispatch(f.std_id, f.data, f.dlc, rx_ts) != 0U) {
             valid_n++;
         } else {
             invalid_n++;
@@ -782,7 +813,7 @@ void app_task_comm_rx_step(uint32_t now_ms)
     for (i = 0U; i < n; i++) {
         proto_uart_frame_t uf;
         if (proto_uart_parser_feed(&g_uart_parser, buf[i], &uf)) {
-            if (comm_rx_dispatch(uf.id, uf.payload, uf.dlc, now_ms, &batch_had_stop) != 0U) {
+            if (comm_rx_dispatch(uf.id, uf.payload, uf.dlc, now_ms) != 0U) {
                 app_shared_diag_add(APP_DIAG_RX_UART_VALID, 1U);
             } else {
                 app_shared_diag_add(APP_DIAG_RX_UART_INVALID, 1U);

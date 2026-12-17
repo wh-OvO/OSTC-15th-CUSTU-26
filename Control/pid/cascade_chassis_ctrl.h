@@ -9,7 +9,8 @@
  *     -> equal-ratio mecanum IK (rad/s and rpm targets)
  *     -> 200 Hz four-wheel incremental PI speed loops (with dead-zone FF)
  *     -> push-mode dynamic PWM ceiling [-> optional current-loop PI hook]
- *     -> per-wheel stall detection, derated PWM ceiling and stall_mask
+ *     -> per-wheel stall detection -> LATCHED trip: zero target/PWM, stall_mask,
+ *        stall_latched; only chassis_ctrl_reset() clears it (App brakes actively)
  *
  * Pure C99, FPU-friendly float, zero HAL/RTOS/heap. The caller owns the
  * scheduling: invoke chassis_ctrl_step() every CTRL_DT_INNER (5 ms). The
@@ -60,7 +61,6 @@ typedef struct {
     float stall_pwm_threshold_pct;       /**< |PWM| must exceed this to count toward stall */
     float stall_min_rpm;                 /**< |rpm| below this counts as zero speed */
     float stall_hold_ms;                 /**< persistence before a wheel latches */
-    float stall_derate_pwm_pct;          /**< active PWM ceiling after any stall, 0..100 */
     float stall_limit_ratio;             /**< adaptive threshold ratio of active ceiling (default 0.80) */
     float stall_target_min_rpm;          /**< minimum |rpm_target| to allow stall detection (default 2.0) */
 
@@ -110,7 +110,6 @@ typedef struct {
     float slew_ay_max;
     float slew_alpha_z_max;
     float push_pwm_pct;
-    float stall_derate_pwm_pct;
     float stall_limit_ratio;
     float stall_target_min_rpm;
     float current_full_scale_a;
@@ -131,14 +130,14 @@ typedef struct {
     float wz_eff;                        /**< effective wz actually sent to IK, rad/s */
     float omega_target[4];               /**< post-IK wheel target angular speed, rad/s */
     float rpm_target[4];                 /**< post-IK wheel target speed, rpm */
-    float pwm_raw[4];                    /**< speed/current-PI command before stall clamp, percent */
-    float pwm_out[4];                    /**< final applied PWM command, percent, FL FR RL RR */
+    float pwm_raw[4];                    /**< speed/current-PI candidate this tick (zero when tripped/latched) */
+    float pwm_out[4];                    /**< final applied PWM command, percent, FL FR RL RR; zero on trip */
     float vx_meas;                       /**< wheel-FK measured body vx, m/s */
     float vy_meas;                       /**< wheel-FK measured body vy, m/s */
     float wz_meas;                       /**< wheel-FK measured yaw rate, rad/s */
     uint8_t ik_saturated;                /**< IK common-ratio limiting was active */
     uint8_t stall_mask;                  /**< bit0..3 = FL/FR/RL/RR, mirrored in protocol_types.h */
-    uint8_t stall_derated;               /**< reduced PWM ceiling was active this cycle */
+    uint8_t stall_latched;               /**< confirmed stall: zero output latched until chassis_ctrl_reset() */
 } chassis_ctrl_t;
 
 /** Populate a complete set of safe default tunings and the default kinematics. */

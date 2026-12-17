@@ -182,6 +182,12 @@ uint8_t stall_detector_update(stall_detector_t *det,
  *   |meas_rpm| < det->min_rpm, and |meas_rpm| < 0.5 * |target_rpm|.
  * Solves the blind spot where PUSH_TORQUE_LIM (45%) or max_pwm_pct <= 65%
  * previously made |pwm| > 65% mathematically unreachable.
+ *
+ * NOTE: this primitive's own triggered flag still clears when wheel speed
+ * returns. cascade_chassis_ctrl no longer uses that recovery to resume drive:
+ * on any triggered wheel it latches stall_latched with zero target/output and
+ * stays tripped until chassis_ctrl_reset() (App revokes + actively brakes).
+ * All thresholds are uncalibrated bench initials, not vehicle-tuned values.
  */
 uint8_t stall_detector_update_adaptive(stall_detector_t *det,
                                        float pwm_pct, float meas_rpm,

@@ -95,7 +95,9 @@
 #define CTRL_DEFAULT_STALL_TARGET_MIN_RPM 2.0f      /* suppress stall trigger when |rpm_target| <= this */
 #define CTRL_DEFAULT_STALL_MIN_RPM      15.0f
 #define CTRL_DEFAULT_STALL_HOLD_MS      120.0f
-#define CTRL_DEFAULT_STALL_DERATE_PCT   20.0f       /* active PWM ceiling after stall */
+/* Confirmed stall is a latched trip, not a torque ceiling: targets/PWM go to
+ * zero and stay there until chassis_ctrl_reset(); the App layer applies active
+ * BRAKE on all four motors. The numbers above are uncalibrated bench initials. */
 #define CTRL_DEFAULT_CURRENT_FULL_A     4.0f
 #define CTRL_DEFAULT_CURRENT_KP         2.0f
 #define CTRL_DEFAULT_CURRENT_KI         40.0f
