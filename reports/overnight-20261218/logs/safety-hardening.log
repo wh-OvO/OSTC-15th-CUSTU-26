@@ -1,0 +1,35 @@
+# safety-hardening.log | 2026-12-18 | ds-safety-hardening (overnight second shift)
+# branch work/overnight-20261218 | code commit 773c34c60f605fc4fe9e181c29e85543603c0f42
+# scope: App/Control persistent latches + confirmed-stall active brake latch; Protocol/ untouched (0 files)
+
+[pre-fix probes on old code]
+control: pwsh -NoProfile -File Control/tests/run_host_tests.ps1
+  exit=1 checks=455 failures=31 (pre-Mahony failures=31) -> safety-prefix-control.log
+  failing probe: test_stall_brake_latch (pwm_out/pwm_raw/rpm_target/omega_target/wheel_pi/vx_eff nonzero after stall; mask cleared by wheel recovery)
+app WIT: pwsh -NoProfile -File App/tests/run_host_integration.ps1
+  exit=1 groups=13 passed=11 failed_groups=2 checks=650 failed_checks=79 -> safety-prefix-wit.log
+  T12 persistent stop/SOFT_ESTOP latch: checks=86 failed=36
+  T13 stall -> active brake + revoke + latch: checks=71 failed=43
+  legacy 11 groups (493 checks) still passed on old code -> probes isolate the two gaps
+
+[final verification on 773c34c]
+control: pwsh -NoProfile -File Control/tests/run_host_tests.ps1
+  exit=0 checks=525 failures=0 (pre-Mahony failures=0) ALL TESTS PASS -> safety-control.log
+app WIT: pwsh -NoProfile -File App/tests/run_host_integration.ps1
+  exit=0 groups=13 passed=13 failed_groups=0 checks=733 failed_checks=0 RESULT: PASS -> safety-wit.log
+  T02=90, T06=85, T10=60, T12=86, T13=71 checks, all failed=0
+app SPI2: pwsh -NoProfile -File App/tests/run_host_integration.ps1 -Backend SPI2_ICM42688
+  exit=0 groups=13 passed=13 failed_groups=0 checks=759 failed_checks=0 RESULT: PASS -> safety-spi2.log
+firmware: cmake --build --preset arm-cubemx-debug
+  exit=0 RAM 61208 B (46.70%), CCMRAM 0 B, FLASH 110804 B (21.13%), text 110684 + data 112 -> safety-build-firmware.log
+  vs pre-batch repo-build-final-firmware.log (FLASH 110340 B, RAM 61184 B): +464 B FLASH, +24 B RAM (link-static only)
+arm-stub-wit: cmake --build --preset arm-stub-debug  exit=0 -> safety-build-stub-wit.log
+arm-stub-spi2: cmake --build --preset arm-stub-spi2 exit=0 -> safety-build-stub-spi2.log
+protocol: python Tools/test_protocol.py exit=0 -> Ran 32 tests ... OK -> safety-protocol.log
+mock loopback: python Tools/mock_host_tester.py --mode loopback exit=0 -> [PASS] 合法帧 172, CRC 错 0, 丢弃字节 0; 0x201=61 0x202=61 0x203=31 0x204=19 -> safety-mock-loopback.log
+
+[limits]
+all checks above are host-double tests + ARM cross-compile; no real-vehicle / on-board loaded validation was performed.
+thresholds 45%/0.80, 65%/0.80, 15 rpm, 120 ms remain uncalibrated bench initials.
+not implemented in this batch: zero-speed permit (ZERO_RPM/T_zero), seq/queue-age gates, T_param, CAN-only/UART1 OFF, 0x102 gating, IWDG/Control liveness, ISR-direct brake.
+details: reports/overnight-20261218/04-safety-hardening.md

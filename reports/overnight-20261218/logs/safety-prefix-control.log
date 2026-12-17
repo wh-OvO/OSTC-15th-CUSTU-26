@@ -1,0 +1,62 @@
+=== Control/ C99 unit test suite ===
+geometry: D=0.0800 R=0.0400 lx=0.10020 ly=0.05750 k=0.15770 beta=45.0 deg
+default layout macro = 0, dt_inner=0.0050 s, dt_outer=0.0100 s
+
+[TEST] mecanum kinematics: geometry, both layouts, roundtrip, saturation
+
+[TEST] odometry: rectangle, wrap continuity, RK2 IMU fusion, vision reset
+
+[TEST] incremental speed PI: dead-zone FF, step convergence, anti-windup, bumpless reset
+
+[TEST] positional PID: +179/-179 boundary, shortest-path lock; slew limiter
+
+[TEST] stall detector: persistence threshold, latch, recovery
+
+[TEST] cascade chassis: dynamic ceilings, selective stall mask, derate, recovery, estop
+
+[TEST] cascade chassis: optional current-loop hook engaged
+
+[TEST] stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1024 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.pwm_out[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1025 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.pwm_raw[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1026 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.rpm_target[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1027 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.omega_target[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1028 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.wheel_pi[i].output == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1024 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.pwm_out[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1025 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.pwm_raw[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1026 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.rpm_target[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1027 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.omega_target[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1028 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.wheel_pi[i].output == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1024 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.pwm_out[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1025 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.pwm_raw[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1026 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.rpm_target[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1027 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.omega_target[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1028 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.wheel_pi[i].output == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1024 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.pwm_out[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1025 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.pwm_raw[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1026 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.rpm_target[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1027 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.omega_target[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1028 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.wheel_pi[i].output == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1030 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.vx_eff == 0.0f && ctrl.vy_eff == 0.0f && ctrl.wz_eff == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1040 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.stall_mask == (uint8_t)PROTO_STALL_ALL
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1042 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.pwm_out[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1043 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.rpm_target[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1042 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.pwm_out[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1043 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.rpm_target[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1042 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.pwm_out[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1043 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.rpm_target[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1042 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.pwm_out[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1043 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.rpm_target[i] == 0.0f
+  FAIL C:\Users\Lenovo\AppData\Local\Temp\chess_control_ut_build\src\Control\tests\test_control.c:1045 [stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery] ctrl.vx_eff == 0.0f
+
+[TEST] Mahony 6-axis: static convergence, bias calibration, pure-yaw tracking
+
+=== SUMMARY ===
+checks=455 failures=31 (pre-Mahony failures=31)
+TESTS FAILED
+Exception: C:\Users\Lenovo\Desktop\elec_control\2027光设大赛赛题一智能象棋对抗赛\电控\Control\tests\run_host_tests.ps1:70
+Line |
+  70 |  … de -ne 0) { throw "test_control.exe failed with exit code $runCode" } …
+     |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | test_control.exe failed with exit code 1
+

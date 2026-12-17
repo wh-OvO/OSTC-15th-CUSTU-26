@@ -1,0 +1,11 @@
+[1/5] Building C object firmware/CMakeFiles/chess_control.dir/__/Control/pid/cascade_chassis_ctrl.c.obj
+[2/5] Building C object firmware/CMakeFiles/chess_control.dir/__/Control/pid/pid_controller.c.obj
+[3/5] Building C object firmware/CMakeFiles/chess_app.dir/__/App/app_safety_fsm.c.obj
+[4/5] Building C object firmware/CMakeFiles/chess_app.dir/__/App/app_tasks.c.obj
+[5/5] Linking C executable firmware\f407vet6.elf; Generating f407vet6.bin and f407vet6.hex; Firmware memory usage (arm-none-eabi-size)
+Memory region         Used Size  Region Size  %age Used
+             RAM:       61208 B       128 KB     46.70%
+          CCMRAM:           0 B        64 KB      0.00%
+           FLASH:      110804 B       512 KB     21.13%
+   text	   data	    bss	    dec	    hex	filename
+ 110684	    112	  61104	 171900	  29f7c	C:/Users/Lenovo/Desktop/elec_control/2027光设大赛赛题一智能象棋对抗赛/电控/build/arm-cubemx-debug/firmware/f407vet6.elf

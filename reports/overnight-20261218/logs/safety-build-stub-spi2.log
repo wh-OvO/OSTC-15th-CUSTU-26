@@ -1,0 +1,10 @@
+[1/10] Building C object CMakeFiles/chess_control.dir/Control/kinematics/mecanum_kinematics.c.obj
+[2/10] Building C object CMakeFiles/chess_core.dir/Core/Src/main.c.obj
+[3/10] Building C object CMakeFiles/chess_control.dir/Control/estimator/attitude_mahony.c.obj
+[4/10] Building C object CMakeFiles/chess_app.dir/App/app_entry.c.obj
+[5/10] Building C object CMakeFiles/chess_control.dir/Control/pid/cascade_chassis_ctrl.c.obj
+[6/10] Building C object CMakeFiles/chess_app.dir/App/app_shared_state.c.obj
+[7/10] Building C object CMakeFiles/chess_app.dir/App/app_safety_fsm.c.obj
+[8/10] Building C object CMakeFiles/chess_control.dir/Control/pid/pid_controller.c.obj
+[9/10] Building C object CMakeFiles/chess_app.dir/App/app_tasks.c.obj
+[10/10] Linking C static library libchess_ec_firmware.a

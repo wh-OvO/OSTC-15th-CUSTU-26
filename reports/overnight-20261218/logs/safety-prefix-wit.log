@@ -1,0 +1,117 @@
+============================================================
+ Chess robot App integration test | APP_IMU_BACKEND=WIT_UART (id=1)
+============================================================
+[ RUN  ] T01 power-on BOOT_CHECK -> SAFE_IDLE, PA15 high, motors braked
+[ PASS ] T01 power-on BOOT_CHECK -> SAFE_IDLE                       checks=49 failed=0
+[ RUN  ] T02 HMI keys/team, invalid frames, ARM + 0x201..0x204 telemetry
+[ PASS ] T02 HMI keys/team, invalid frames, ARM + 0x201..0x204 telemetry checks=87 failed=0
+[ RUN  ] T03 0x102 REL/ABS, 0x103 YAW_LOCK/RESET_ODOM, odom corrections
+[ PASS ] T03 0x102 REL/ABS, 0x103 YAW_LOCK/RESET_ODOM, odom corrections checks=48 failed=0
+[ RUN  ] T04 heartbeat: 300 ms OK, 301 ms -> HB_TIMEOUT + brake + immediate 0x204
+[ PASS ] T04 heartbeat: 300 ms OK, 301 ms -> HB_TIMEOUT + brake + immediate 0x204 checks=30 failed=0
+[ RUN  ] T05 latched fault: ENABLE alone ignored; fresh HB + CLEAR_FAULT -> SAFE_IDLE
+[ PASS ] T05 latched fault: ENABLE alone ignored; fresh HB + CLEAR_FAULT -> SAFE_IDLE checks=23 failed=0
+[ RUN  ] T06 single-wheel FR stall -> STALL_PROTECT derate + 0x204 event + auto recovery
+[ PASS ] T06 single-wheel FR stall -> STALL_PROTECT derate + 0x204 event + auto recovery checks=41 failed=0
+[ RUN  ] T07 hw PE0 / sw SOFT_ESTOP / 3S undervoltage: brake, latch, hysteresis, clear
+[ PASS ] T07 hw PE0 / sw SOFT_ESTOP / 3S undervoltage: brake, latch, hysteresis, clear checks=92 failed=0
+[ RUN  ] T08 VOFA+ JustFloat: 10 channels, little-endian float payload + 00 00 80 7F tail
+[ PASS ] T08 VOFA+ JustFloat: 10 channels, little-endian float payload + 00 00 80 7F tail checks=24 failed=0
+[ RUN  ] T09 DWT cycle profiler, 0x6 write watchpoint & crash blackbox
+[ PASS ] T09 DWT cycle profiler, 0x6 write watchpoint & crash blackbox checks=34 failed=0
+[ RUN  ] T10 P0-1(0x104 no keepalive) / P0-2(batch ESTOP) / P0-3(PUSH stall) / EXTRA-COAST
+[ PASS ] T10 P0-1(0x104 no keepalive) / P0-2(batch ESTOP) / P0-3(PUSH stall) / EXTRA-COAST checks=33 failed=0
+[ RUN  ] T11 CAN hardware filter contract & Bus-Off recovery/re-arm
+[ PASS ] T11 CAN hardware filter contract & Bus-Off recovery/re-arm checks=32 failed=0
+[ RUN  ] T12 persistent stop/SOFT_ESTOP latch across batches, task ticks, clear & replay
+    [FAIL] line 2101: (g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_SOFT_ESTOP) != 0U
+    [FAIL] line 2102: (g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_ENABLE) == 0U
+    [FAIL] line 2103: g_bb.host.cmd_base_vel.vx_mm_s == 0
+    [FAIL] line 2113: g_bb.safety.fsm_state == PROTO_FSM_ESTOP_FAULT
+    [FAIL] line 2114: (g_bb.safety.fault_bits & PROTO_FAULT_ESTOP) != 0U
+    [FAIL] line 2115: g_bb.safety.clear_rejected_count == rej_before + 1U
+    [FAIL] line 2122: g_bb.safety.fsm_state == PROTO_FSM_ESTOP_FAULT
+    [FAIL] line 2123: g_bb.motion.control_active == 0U
+    [FAIL] line 2124: all_motors_braked() != 0
+    [FAIL] line 2129: g_bb.safety.fsm_state == PROTO_FSM_ESTOP_FAULT
+    [FAIL] line 2130: (g_bb.safety.fault_bits & PROTO_FAULT_ESTOP) != 0U
+    [FAIL] line 2147: g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE
+    [FAIL] line 2148: g_bb.motion.control_active == 0U
+    [FAIL] line 2149: all_motors_braked() != 0
+    [FAIL] line 2155: all_motors_driving_positive() == 0
+    [FAIL] line 2175: g_bb.safety.fsm_state == PROTO_FSM_ESTOP_FAULT
+    [FAIL] line 2176: (g_bb.safety.fault_bits & PROTO_FAULT_ESTOP) != 0U
+    [FAIL] line 2177: g_bb.safety.clear_rejected_count == rej_before + 1U
+    [FAIL] line 2182: g_bb.safety.fsm_state == PROTO_FSM_ESTOP_FAULT
+    [FAIL] line 2183: (g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_SOFT_ESTOP) != 0U
+    [FAIL] line 2188: g_bb.safety.fsm_state == PROTO_FSM_ESTOP_FAULT
+    [FAIL] line 2189: (g_bb.safety.fault_bits & PROTO_FAULT_ESTOP) != 0U
+    [FAIL] line 2190: g_bb.safety.clear_rejected_count == rej_before + 1U
+    [FAIL] line 2195: g_bb.safety.fsm_state == PROTO_FSM_ESTOP_FAULT
+    [FAIL] line 2237: g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE
+    [FAIL] line 2238: g_bb.motion.control_active == 0U
+    [FAIL] line 2239: all_motors_braked() != 0
+    [FAIL] line 2240: (g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_ENABLE) == 0U
+    [FAIL] line 2251: g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE
+    [FAIL] line 2252: g_bb.motion.control_active == 0U
+    [FAIL] line 2253: all_motors_braked() != 0
+    [FAIL] line 2254: (g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_ENABLE) == 0U
+    [FAIL] line 2255: g_bb.host.cmd_base_vel.vx_mm_s == 0
+    [FAIL] line 2261: all_motors_driving_positive() == 0
+    [FAIL] line 2271: g_bb.host.cmd_base_vel.vx_mm_s == 0
+    [FAIL] line 2272: all_motors_driving_positive() == 0
+[ FAIL ] T12 persistent stop/SOFT_ESTOP latch across batches, task ticks, clear & replay checks=86 failed=36
+[ RUN  ] T13 stall -> active brake + revoke + latch; no derate, no auto-resume
+    [FAIL] line 2331: (g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_ENABLE) == 0U
+    [FAIL] line 2332: g_bb.host.cmd_base_vel.vx_mm_s == 0
+    [FAIL] line 2335: g_bb.motion.control_active == 0U
+    [FAIL] line 2336: g_bb.safety.motor_brake_commanded == 1U
+    [FAIL] line 2337: all_motors_braked() != 0
+    [FAIL] line 2339: g_bb.motion.pwm_out_pct[i] == 0.0f
+    [FAIL] line 2340: g_bb.motion.pwm_duty[i] == 0.0f
+    [FAIL] line 2341: g_bb.motion.rpm_target[i] == 0.0f
+    [FAIL] line 2339: g_bb.motion.pwm_out_pct[i] == 0.0f
+    [FAIL] line 2340: g_bb.motion.pwm_duty[i] == 0.0f
+    [FAIL] line 2341: g_bb.motion.rpm_target[i] == 0.0f
+    [FAIL] line 2339: g_bb.motion.pwm_out_pct[i] == 0.0f
+    [FAIL] line 2340: g_bb.motion.pwm_duty[i] == 0.0f
+    [FAIL] line 2341: g_bb.motion.rpm_target[i] == 0.0f
+    [FAIL] line 2339: g_bb.motion.pwm_out_pct[i] == 0.0f
+    [FAIL] line 2340: g_bb.motion.pwm_duty[i] == 0.0f
+    [FAIL] line 2341: g_bb.motion.rpm_target[i] == 0.0f
+    [FAIL] line 2351: (g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_ENABLE) == 0U
+    [FAIL] line 2352: all_motors_braked() != 0
+    [FAIL] line 2361: (g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_ENABLE) == 0U
+    [FAIL] line 2362: g_bb.motion.control_active == 0U
+    [FAIL] line 2363: g_bb.safety.motor_brake_commanded == 1U
+    [FAIL] line 2364: all_motors_braked() != 0
+    [FAIL] line 2366: g_bb.motion.pwm_out_pct[i] == 0.0f
+    [FAIL] line 2366: g_bb.motion.pwm_out_pct[i] == 0.0f
+    [FAIL] line 2366: g_bb.motion.pwm_out_pct[i] == 0.0f
+    [FAIL] line 2366: g_bb.motion.pwm_out_pct[i] == 0.0f
+    [FAIL] line 2374: g_bb.safety.fsm_state == PROTO_FSM_STALL_PROTECT
+    [FAIL] line 2375: (g_bb.safety.fault_bits & PROTO_FAULT_STALL_ANY) != 0U
+    [FAIL] line 2376: g_bb.safety.stall_mask == (uint8_t)PROTO_STALL_FR
+    [FAIL] line 2377: g_bb.host.cmd_base_vel.vx_mm_s == 0
+    [FAIL] line 2378: (g_bb.host.cmd_base_vel.ctrl_flags & PROTO_CTRL_ENABLE) == 0U
+    [FAIL] line 2379: g_bb.motion.control_active == 0U
+    [FAIL] line 2380: all_motors_braked() != 0
+    [FAIL] line 2383: g_bb.motion.pwm_out_pct[i] == 0.0f
+    [FAIL] line 2383: g_bb.motion.pwm_out_pct[i] == 0.0f
+    [FAIL] line 2383: g_bb.motion.pwm_out_pct[i] == 0.0f
+    [FAIL] line 2383: g_bb.motion.pwm_out_pct[i] == 0.0f
+    [FAIL] line 2394: (g_bb.safety.last_fault_bits & PROTO_FAULT_STALL_ANY) != 0U
+    [FAIL] line 2403: g_bb.safety.fsm_state == PROTO_FSM_SAFE_IDLE
+    [FAIL] line 2404: g_bb.motion.control_active == 0U
+    [FAIL] line 2405: all_motors_braked() != 0
+    [FAIL] line 2412: all_motors_driving_positive() == 0
+[ FAIL ] T13 stall -> active brake + revoke + latch; no derate, no auto-resume checks=71 failed=43
+------------------------------------------------------------
+SUMMARY: groups=13 passed=11 failed_groups=2 checks=650 failed_checks=79
+RESULT: FAIL
+Exception: C:\Users\Lenovo\Desktop\elec_control\2027光设大赛赛题一智能象棋对抗赛\电控\App\tests\run_host_integration.ps1:92
+Line |
+  92 |  … de -ne 0) { throw "test_app_integration.exe failed with exit code $ru …
+     |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | test_app_integration.exe failed with exit code 1
+
