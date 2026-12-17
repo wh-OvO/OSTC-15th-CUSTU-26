@@ -13,6 +13,11 @@
 #include "hmi/bsp_hmi.h"
 #include "motor_driver/bsp_motor_at8236.h"
 
+void App_AssertBrakeHook(void)
+{
+    (void)bsp_motor_brake_all();
+}
+
 static uint8_t g_app_initialized;
 static uint8_t g_tasks_created;
 static uint32_t g_stack_watermarks[APP_TASK_COUNT];

@@ -19,9 +19,10 @@
 /* ----------------------------- mecanum geometry --------------------------- */
 #define CTRL_MECANUM_D                  0.080f      /* wheel diameter, m */
 #define CTRL_MECANUM_R                  0.040f      /* wheel radius, m */
-#define CTRL_MECANUM_LX                 0.094f      /* half wheelbase (X), m */
-#define CTRL_MECANUM_LY                 0.10185f    /* half track (Y), m */
-#define CTRL_MECANUM_LX_PLUS_LY         0.19585f    /* top-X yaw arm, m */
+/* Measured chassis geometry: front-to-rear wheelbase 200.4 mm, left-right track 115 mm. */
+#define CTRL_MECANUM_LX                 0.1002f     /* half wheelbase (X), m = 200.4 / 2 */
+#define CTRL_MECANUM_LY                 0.0575f     /* half track (Y), m = 115 / 2 */
+#define CTRL_MECANUM_LX_PLUS_LY         0.1577f     /* top-X yaw arm = LX + LY, m */
 #define CTRL_MECANUM_BETA_RAD           (45.0f * CTRL_DEG_TO_RAD)
 #define CTRL_MECANUM_TAN_BETA           1.0f        /* tan(45 deg) */
 
@@ -32,8 +33,9 @@
  *   CTRL_MECANUM_LAYOUT_CONTACT_X : the from-the-ground X (O when viewed from
  *       above). All roller handedness signs are reversed versus TOP_X; its
  *       active yaw arm is LX - LY. This layout is intentionally supported for
- *       one-switch polarity bring-up, but is weak in yaw and is not the
- *       recommended competition configuration for this near-square chassis.
+ *       one-switch polarity bring-up, but on this narrow-track chassis its
+ *       yaw arm is only LX - LY = 0.0427 m (27% of TOP_X), so it is not the
+ *       recommended competition configuration.
  *
  * A runtime model is available for each layout through mecanum_model_init();
  * the default model is chosen at compile time by the macro below.
@@ -89,6 +91,8 @@
 #define CTRL_DEFAULT_MAX_PWM_PCT        100.0f
 #define CTRL_DEFAULT_PUSH_PWM_PCT       45.0f       /* push mode ceiling */
 #define CTRL_DEFAULT_STALL_PWM_PCT      65.0f
+#define CTRL_DEFAULT_STALL_LIMIT_RATIO  0.80f       /* adaptive floor: min(STALL_PWM_PCT, ratio * C_eff) */
+#define CTRL_DEFAULT_STALL_TARGET_MIN_RPM 2.0f      /* suppress stall trigger when |rpm_target| <= this */
 #define CTRL_DEFAULT_STALL_MIN_RPM      15.0f
 #define CTRL_DEFAULT_STALL_HOLD_MS      120.0f
 #define CTRL_DEFAULT_STALL_DERATE_PCT   20.0f       /* active PWM ceiling after stall */

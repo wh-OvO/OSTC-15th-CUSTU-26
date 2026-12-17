@@ -48,20 +48,63 @@ void app_shared_init(void)
 /* Host snapshot                                                              */
 /* -------------------------------------------------------------------------- */
 
-void app_shared_apply_cmd_base_vel(const proto_cmd_base_vel_t *cmd, uint32_t now_ms)
+void app_shared_apply_cmd_base_vel_ex(const proto_cmd_base_vel_t *cmd,
+                                      uint32_t rx_ts_ms,
+                                      uint8_t batch_had_stop)
 {
     app_critical_state_t crit;
+    uint8_t is_soft_estop;
+    uint8_t is_enable;
 
     if (cmd == NULL) {
         return;
     }
+    is_soft_estop = ((cmd->ctrl_flags & (uint8_t)PROTO_CTRL_SOFT_ESTOP) != 0U) ? 1U : 0U;
+    is_enable = ((cmd->ctrl_flags & (uint8_t)PROTO_CTRL_ENABLE) != 0U) ? 1U : 0U;
+
     crit = app_critical_enter();
-    g_shared.host.cmd_base_vel = *cmd;
-    g_shared.host.have_cmd_base_vel = 1U;
-    g_shared.host.last_hb_ms = now_ms;
+    /* Any valid 0x101 refreshes the link-layer heartbeat watchdog. */
+    g_shared.host.last_hb_ms = rx_ts_ms;
     g_shared.host.hb_seen = 1U;
     g_shared.host.hb_frame_count++;
+
+    if (is_soft_estop != 0U) {
+        g_shared.host.cmd_base_vel = *cmd;
+        g_shared.host.cmd_base_vel.vx_mm_s = 0;
+        g_shared.host.cmd_base_vel.vy_mm_s = 0;
+        g_shared.host.cmd_base_vel.wz_mrad_s = 0;
+        g_shared.host.cmd_base_vel.ctrl_flags =
+            (uint8_t)((cmd->ctrl_flags & (uint8_t)(~PROTO_CTRL_ENABLE)) | (uint8_t)PROTO_CTRL_SOFT_ESTOP);
+        g_shared.host.have_cmd_base_vel = 1U;
+        g_shared.host.cmd_vel_fresh_seen = 0U;
+        g_shared.host.soft_estop_pending = 1U;
+        g_shared.host.brake_gen++;
+    } else if (is_enable == 0U) {
+        /* Explicit stop / disable: zero targets immediately; never clear a pending SOFT_ESTOP latch. */
+        g_shared.host.cmd_base_vel = *cmd;
+        g_shared.host.cmd_base_vel.vx_mm_s = 0;
+        g_shared.host.cmd_base_vel.vy_mm_s = 0;
+        g_shared.host.cmd_base_vel.wz_mrad_s = 0;
+        g_shared.host.have_cmd_base_vel = 1U;
+        g_shared.host.cmd_vel_fresh_seen = 0U;
+        g_shared.host.stop_req_pending = 1U;
+        g_shared.host.brake_gen++;
+    } else if ((batch_had_stop != 0U) || (g_shared.host.soft_estop_pending != 0U)) {
+        /* P0-2 protection: a normal ENABLE=1 frame in the same RX batch as a
+         * SOFT_ESTOP / STOP (or before Safety latches a pending SOFT_ESTOP)
+         * must NEVER overwrite the stop/estop state or re-enable motion. */
+    } else {
+        g_shared.host.cmd_base_vel = *cmd;
+        g_shared.host.have_cmd_base_vel = 1U;
+        g_shared.host.last_cmd_vel_ms = rx_ts_ms;
+        g_shared.host.cmd_vel_fresh_seen = 1U;
+    }
     app_critical_exit(crit);
+}
+
+void app_shared_apply_cmd_base_vel(const proto_cmd_base_vel_t *cmd, uint32_t now_ms)
+{
+    app_shared_apply_cmd_base_vel_ex(cmd, now_ms, 0U);
 }
 
 void app_shared_apply_vision_trim(const proto_cmd_vision_trim_t *cmd, uint32_t now_ms)
@@ -169,6 +212,53 @@ uint8_t app_shared_take_clear_fault_event(void)
     return pending;
 }
 
+uint8_t app_shared_take_soft_estop_pending(void)
+{
+    app_critical_state_t crit;
+    uint8_t pending;
+
+    crit = app_critical_enter();
+    pending = g_shared.host.soft_estop_pending;
+    g_shared.host.soft_estop_pending = 0U;
+    app_critical_exit(crit);
+    return pending;
+}
+
+uint8_t app_shared_take_stop_req_pending(void)
+{
+    app_critical_state_t crit;
+    uint8_t pending;
+
+    crit = app_critical_enter();
+    pending = g_shared.host.stop_req_pending;
+    g_shared.host.stop_req_pending = 0U;
+    app_critical_exit(crit);
+    return pending;
+}
+
+uint32_t app_shared_get_brake_gen(void)
+{
+    app_critical_state_t crit;
+    uint32_t gen;
+
+    crit = app_critical_enter();
+    gen = g_shared.host.brake_gen;
+    app_critical_exit(crit);
+    return gen;
+}
+
+uint32_t app_shared_bump_brake_gen(void)
+{
+    app_critical_state_t crit;
+    uint32_t gen;
+
+    crit = app_critical_enter();
+    g_shared.host.brake_gen++;
+    gen = g_shared.host.brake_gen;
+    app_critical_exit(crit);
+    return gen;
+}
+
 void app_shared_clear_motion_enable(void)
 {
     app_critical_state_t crit;
@@ -179,6 +269,8 @@ void app_shared_clear_motion_enable(void)
     g_shared.host.cmd_base_vel.wz_mrad_s = 0;
     g_shared.host.cmd_base_vel.ctrl_flags =
         (uint8_t)(g_shared.host.cmd_base_vel.ctrl_flags & (uint8_t)(~PROTO_CTRL_ENABLE));
+    g_shared.host.cmd_vel_fresh_seen = 0U;
+    g_shared.host.brake_gen++;
     app_critical_exit(crit);
 }
 
@@ -191,6 +283,8 @@ void app_shared_force_disable_control(void)
     g_shared.host.cmd_base_vel.vy_mm_s = 0;
     g_shared.host.cmd_base_vel.wz_mrad_s = 0;
     g_shared.host.cmd_base_vel.ctrl_flags = 0U;
+    g_shared.host.cmd_vel_fresh_seen = 0U;
+    g_shared.host.brake_gen++;
     app_critical_exit(crit);
 }
 

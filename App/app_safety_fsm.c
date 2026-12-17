@@ -96,9 +96,13 @@ void app_safety_fsm_step(uint32_t now_ms)
     uint8_t clear_req;
     uint8_t hw_estop;
     uint8_t soft_estop;
+    uint8_t soft_estop_pending;
+    uint8_t stop_req_pending;
     uint8_t enable_req;
     uint8_t hb_fresh;
     uint8_t hb_timed_out;
+    uint8_t cmd_vel_fresh;
+    uint8_t cmd_vel_expired;
     uint8_t power_valid;
     uint8_t uv_active;
     uint8_t uv_recovered;
@@ -107,6 +111,7 @@ void app_safety_fsm_step(uint32_t now_ms)
     uint8_t can_fault_now;
     uint8_t boot_ready;
     uint32_t hb_elapsed;
+    uint32_t cmd_vel_elapsed;
     uint8_t new_state;
     uint8_t new_fault;
     uint8_t new_stall;
@@ -120,16 +125,35 @@ void app_safety_fsm_step(uint32_t now_ms)
     app_shared_get_hmi(&hmi);
     app_shared_get_health(&health);
     clear_req = app_shared_take_clear_fault_event();
+    soft_estop_pending = app_shared_take_soft_estop_pending();
+    stop_req_pending = app_shared_take_stop_req_pending();
 
     hw_estop = (hmi.initialized == 0U) ? 1U : ((hmi.estop_active != 0U) ? 1U : 0U);
-    soft_estop = ((host.have_cmd_base_vel != 0U) &&
-                  ((host.cmd_base_vel.ctrl_flags & (uint8_t)PROTO_CTRL_SOFT_ESTOP) != 0U)) ? 1U : 0U;
-    enable_req = ((host.have_cmd_base_vel != 0U) &&
+    soft_estop = ((soft_estop_pending != 0U) ||
+                  ((host.have_cmd_base_vel != 0U) &&
+                   ((host.cmd_base_vel.ctrl_flags & (uint8_t)PROTO_CTRL_SOFT_ESTOP) != 0U))) ? 1U : 0U;
+    enable_req = ((stop_req_pending == 0U) &&
+                  (soft_estop == 0U) &&
+                  (host.have_cmd_base_vel != 0U) &&
                   ((host.cmd_base_vel.ctrl_flags & (uint8_t)PROTO_CTRL_ENABLE) != 0U)) ? 1U : 0U;
 
     hb_elapsed = (uint32_t)(now_ms - host.last_hb_ms);
     hb_fresh = ((host.hb_seen != 0U) && (hb_elapsed <= (uint32_t)PROTO_HEARTBEAT_TIMEOUT_MS)) ? 1U : 0U;
     hb_timed_out = ((host.hb_seen != 0U) && (hb_elapsed > (uint32_t)PROTO_HEARTBEAT_TIMEOUT_MS)) ? 1U : 0U;
+
+#if (APP_CMD_VEL_TIMEOUT_MS > 0U)
+    cmd_vel_elapsed = (uint32_t)(now_ms - host.last_cmd_vel_ms);
+    /* Half-range guard (< 0x80000000U) protects against out-of-order / future timestamps. */
+    cmd_vel_fresh = ((host.cmd_vel_fresh_seen != 0U) &&
+                     (cmd_vel_elapsed < 0x80000000UL) &&
+                     (cmd_vel_elapsed < (uint32_t)APP_CMD_VEL_TIMEOUT_MS)) ? 1U : 0U;
+    cmd_vel_expired = ((enable_req != 0U) && (cmd_vel_fresh == 0U)) ? 1U : 0U;
+#else
+    cmd_vel_elapsed = 0U;
+    (void)cmd_vel_elapsed;
+    cmd_vel_fresh = (host.have_cmd_base_vel != 0U) ? 1U : 0U;
+    cmd_vel_expired = 0U;
+#endif
 
     power_valid = (pwr.valid != 0U) ? 1U : 0U;
     uv_active = ((power_valid != 0U) &&
@@ -178,6 +202,7 @@ void app_safety_fsm_step(uint32_t now_ms)
         }
 
         if ((s_latched & (uint8_t)FSM_LATCHED_ESTOP_CLASS) != 0U) {
+            (void)app_shared_bump_brake_gen();
             (void)bsp_motor_brake_all();
             fsm_publish((uint8_t)PROTO_FSM_ESTOP_FAULT, s_latched, 0U, hw_estop, soft_estop, 1U, now_ms, 1U);
             return;
@@ -234,6 +259,21 @@ void app_safety_fsm_step(uint32_t now_ms)
         }
     }
 
+    /* P0-1 independent 0x101 motion expiration: 0x104 heartbeat alone cannot
+     * keep an old 0x101 velocity command driving. Drops to SAFE_IDLE + BRAKE
+     * without fabricating PROTO_FAULT_HB_TIMEOUT (bit1 stays link-only). */
+    if (cmd_vel_expired != 0U) {
+        s_snap.cmd_vel_timeout_count++;
+        app_shared_diag_add(APP_DIAG_CMD_VEL_TIMEOUT, 1U);
+        app_shared_clear_motion_enable();
+        host.cmd_base_vel.vx_mm_s = 0;
+        host.cmd_base_vel.vy_mm_s = 0;
+        host.cmd_base_vel.wz_mrad_s = 0;
+        host.cmd_base_vel.ctrl_flags = (uint8_t)(host.cmd_base_vel.ctrl_flags & (uint8_t)(~PROTO_CTRL_ENABLE));
+        enable_req = 0U;
+        force_event = 1U;
+    }
+
     /* Explicit CLEAR_FAULT single-shot event (only from a valid 0x103). */
     if (clear_req != 0U) {
         uint8_t preconditions_ok = ((hb_fresh != 0U) && (hw_estop == 0U) && (soft_estop == 0U)) ? 1U : 0U;
@@ -278,7 +318,7 @@ void app_safety_fsm_step(uint32_t now_ms)
     } else if ((s_latched & (uint8_t)FSM_LATCHED_STOP_CLASS) != 0U) {
         new_state = (uint8_t)PROTO_FSM_SAFE_IDLE;
     } else {
-        uint8_t run_request = ((enable_req != 0U) && (hb_fresh != 0U) &&
+        uint8_t run_request = ((enable_req != 0U) && (cmd_vel_fresh != 0U) && (hb_fresh != 0U) &&
                                (hw_estop == 0U) && (soft_estop == 0U)) ? 1U : 0U;
 
         if (run_request == 0U) {
@@ -311,6 +351,9 @@ void app_safety_fsm_step(uint32_t now_ms)
 
     s_state = new_state;
     if (brake != 0U) {
+        if (s_snap.motor_brake_commanded == 0U) {
+            (void)app_shared_bump_brake_gen();
+        }
         (void)bsp_motor_brake_all();
     }
     fsm_publish(new_state, new_fault, new_stall, hw_estop, soft_estop, brake, now_ms, force_event);

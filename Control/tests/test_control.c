@@ -109,9 +109,9 @@ static void test_kinematics(void)
     mecanum_model_default(&def);
 
     CHECK_NEAR(top.radius, 0.040f, 1e-7f);
-    CHECK_NEAR(top.lx, 0.094f, 1e-7f);
-    CHECK_NEAR(top.ly, 0.10185f, 1e-7f);
-    CHECK_NEAR(top.yaw_arm, 0.19585f, 1e-6f);
+    CHECK_NEAR(top.lx, 0.1002f, 1e-7f);
+    CHECK_NEAR(top.ly, 0.0575f, 1e-7f);
+    CHECK_NEAR(top.yaw_arm, 0.1577f, 1e-6f);
     CHECK_NEAR(contact.yaw_arm, top.lx - top.ly, 1e-7f);
     CHECK_NEAR(CTRL_COUNTS_PER_REV, 1320.0f, 1e-6f);
     CHECK_NEAR(CTRL_GEAR_RATIO * (float)CTRL_ENCODER_PPR * (float)CTRL_ENCODER_QUADRATURE,
@@ -646,6 +646,16 @@ static void test_stall_detector(void)
     CHECK(stall_detector_update(&det, 60.0f, 0.0f, 0.200f) == 0U); /* strict > threshold */
     CHECK_NEAR(det.timer_ms, 0.0f, 1e-5f);
     CHECK(stall_detector_update(&det, 61.0f, 0.0f, 0.120f) == 1U); /* one long step */
+
+    /* Adaptive stall detector: reachable under PUSH 45% (eff_thr=36%) and max_pwm=65% (eff_thr=52%),
+     * and suppressed when target_rpm <= 2 rpm or speed tracks >= 50% of target. */
+    stall_detector_init(&det, 65.0f, 15.0f, 120.0f);
+    CHECK(stall_detector_update_adaptive(&det, 45.0f, 0.0f, 0.0f, 45.0f, 0.80f, 2.0f, 0.200f) == 0U);
+    CHECK(stall_detector_update_adaptive(&det, 45.0f, 12.0f, 20.0f, 45.0f, 0.80f, 2.0f, 0.200f) == 0U);
+    CHECK(stall_detector_update_adaptive(&det, 35.9f, 0.0f, 100.0f, 45.0f, 0.80f, 2.0f, 0.200f) == 0U);
+    CHECK(stall_detector_update_adaptive(&det, 36.0f, 0.0f, 100.0f, 45.0f, 0.80f, 2.0f, 0.120f) == 1U);
+    stall_detector_reset(&det);
+    CHECK(stall_detector_update_adaptive(&det, 52.0f, 0.0f, 100.0f, 65.0f, 0.80f, 2.0f, 0.120f) == 1U);
 }
 
 /* ========================================================================== */
@@ -765,6 +775,22 @@ static void test_chassis(int current_hook_enabled)
     }
     CHECK(ctrl.pwm_out[0] <= 45.0f + 1e-4f);
     CHECK(ctrl.pwm_out[0] > 1.0f);
+
+    /* Push-torque mode with FR mechanically blocked (0 rpm) MUST reach stall. */
+    chassis_ctrl_init(&ctrl, &cfg);
+    memset(&in, 0, sizeof(in));
+    in.ctrl_flags = (uint8_t)(PROTO_CTRL_ENABLE | PROTO_CTRL_PUSH_TORQUE_LIM);
+    in.vx_cmd = 1.0f;
+    in.max_pwm_pct = 100.0f;
+    for (i = 0; i < 6; ++i) {
+        in.wheel_rpm[0] = 100.0f;
+        in.wheel_rpm[1] = 0.0f;
+        in.wheel_rpm[2] = 100.0f;
+        in.wheel_rpm[3] = 100.0f;
+        chassis_ctrl_step(&ctrl, &in);
+    }
+    CHECK(ctrl.stall_mask == (uint8_t)PROTO_STALL_FR);
+    CHECK(fabsf(ctrl.pwm_out[1]) <= 20.0f + 1e-4f);
 
     /* Dynamic max_pwm_pct is an additional ceiling; zero gives zero drive. */
     chassis_ctrl_init(&ctrl, &cfg);

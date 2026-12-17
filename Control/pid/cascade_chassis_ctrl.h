@@ -61,6 +61,8 @@ typedef struct {
     float stall_min_rpm;                 /**< |rpm| below this counts as zero speed */
     float stall_hold_ms;                 /**< persistence before a wheel latches */
     float stall_derate_pwm_pct;          /**< active PWM ceiling after any stall, 0..100 */
+    float stall_limit_ratio;             /**< adaptive threshold ratio of active ceiling (default 0.80) */
+    float stall_target_min_rpm;          /**< minimum |rpm_target| to allow stall detection (default 2.0) */
 
     uint8_t current_loop_enabled;        /**< 0 = bypass hook (default), 1 = engage */
     float current_full_scale_a;          /**< amps represented by 100% speed-PI output */
@@ -109,6 +111,8 @@ typedef struct {
     float slew_alpha_z_max;
     float push_pwm_pct;
     float stall_derate_pwm_pct;
+    float stall_limit_ratio;
+    float stall_target_min_rpm;
     float current_full_scale_a;
     uint8_t current_loop_enabled;
 

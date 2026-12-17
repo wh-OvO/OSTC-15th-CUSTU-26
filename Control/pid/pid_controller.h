@@ -174,6 +174,21 @@ void stall_detector_reset(stall_detector_t *det);
 uint8_t stall_detector_update(stall_detector_t *det,
                               float pwm_pct, float meas_rpm, float dt_s);
 
+/**
+ * Adaptive-ceiling variant of stall_detector_update() (P0-3 fix).
+ * Computes effective threshold = min(det->pwm_threshold, ratio * active_limit_pct)
+ * (when active_limit_pct > 0 and ratio in (0, 1]) and requires:
+ *   |target_rpm| > min_target_rpm, |pwm_pct| >= effective_threshold,
+ *   |meas_rpm| < det->min_rpm, and |meas_rpm| < 0.5 * |target_rpm|.
+ * Solves the blind spot where PUSH_TORQUE_LIM (45%) or max_pwm_pct <= 65%
+ * previously made |pwm| > 65% mathematically unreachable.
+ */
+uint8_t stall_detector_update_adaptive(stall_detector_t *det,
+                                       float pwm_pct, float meas_rpm,
+                                       float target_rpm, float active_limit_pct,
+                                       float limit_ratio, float min_target_rpm,
+                                       float dt_s);
+
 #ifdef __cplusplus
 }
 #endif

@@ -219,8 +219,8 @@ typedef enum {
 /* 麦轮 / 电机机械参数（编码器线速度换算备用） */
 #define BSP_WHEEL_DIAMETER_MM   80.0f
 #define BSP_WHEEL_RADIUS_M      0.04f
-#define BSP_CHASSIS_LX_M        0.094f
-#define BSP_CHASSIS_LY_M        0.10185f
+#define BSP_CHASSIS_LX_M        0.1002f   /* half wheelbase: 200.4 mm / 2 */
+#define BSP_CHASSIS_LY_M        0.0575f   /* half track: 115 mm / 2 */
 #define BSP_MOTOR_SPEC_RPM      320U
 #define BSP_MOTOR_SUPPLY_MV     12000U
 

@@ -29,13 +29,17 @@ typedef struct {
     proto_cmd_yaw_param_t yaw_param;     /* latest valid 0x103 */
     proto_cmd_host_sync_t host_sync;     /* latest valid 0x104 */
     uint32_t last_hb_ms;                 /* timestamp of latest valid 0x101 or 0x104 */
+    uint32_t last_cmd_vel_ms;            /* timestamp of latest valid ENABLE=1 0x101 (independent of 0x104) */
     uint32_t hb_frame_count;             /* total valid heartbeat-feeding frames */
+    uint32_t brake_gen;                  /* monotonic stop/fault generation (preemption guard for Control) */
     uint8_t hb_seen;                     /* 1 after first valid 0x101/0x104 */
     uint8_t have_cmd_base_vel;
     uint8_t have_vision_trim;
     uint8_t have_yaw_param;
     uint8_t have_host_sync;
-    uint8_t reserved[3];
+    uint8_t cmd_vel_fresh_seen;          /* 1 while a valid ENABLE=1 0x101 is active */
+    uint8_t soft_estop_pending;          /* sticky latch set in Comm_Rx on any 0x101 SOFT_ESTOP (survives same-batch overwrite) */
+    uint8_t stop_req_pending;            /* sticky latch set in Comm_Rx on any 0x101 ENABLE=0 (survives same-batch overwrite) */
 } app_host_snapshot_t;
 
 /* -------------------------------------------------------------------------- */
@@ -185,6 +189,7 @@ typedef struct {
     uint32_t fault_clear_count;          /* accepted CLEAR_FAULT events */
     uint32_t clear_rejected_count;       /* invalid/rejected CLEAR_FAULT events */
     uint32_t hb_timeout_count;
+    uint32_t cmd_vel_timeout_count;      /* 0x101 independent motion-freshness expirations (0x104 cannot keep alive) */
     uint32_t estop_count;
     uint32_t low_voltage_count;
     uint32_t stall_protect_count;
@@ -226,6 +231,8 @@ typedef enum {
     APP_DIAG_HMI_STEP,
     APP_DIAG_VOFA_TX_OK,
     APP_DIAG_VOFA_TX_FAIL,
+    APP_DIAG_CMD_VEL_TIMEOUT,
+    APP_DIAG_CONTROL_BRAKE_ABORT,
     APP_DIAG_COUNT
 } app_diag_counter_t;
 
@@ -241,6 +248,21 @@ void app_shared_init(void);
 
 /* Host input side (Task_Comm_Rx) */
 void app_shared_apply_cmd_base_vel(const proto_cmd_base_vel_t *cmd, uint32_t now_ms);
+/**
+ * Same-batch safe 0x101 ingestion (P0-2 fix):
+ *  - Tracks independent motion timestamp `last_cmd_vel_ms` ONLY for accepted ENABLE=1 frames.
+ *  - Latches `soft_estop_pending` / `stop_req_pending` so a later normal frame in the
+ *    same RX batch (or before the next Safety tick) can never silently swallow a SOFT_ESTOP
+ *    or STOP frame.
+ *  - Bumps `brake_gen` immediately on SOFT_ESTOP or ENABLE=0 so Task_Control aborts drive
+ *    and commands active brake instead of coasting or overwriting a Safety brake.
+ *  - Pass `batch_had_stop=1` when an earlier frame in the same Comm_Rx drain already carried
+ *    SOFT_ESTOP or ENABLE=0; subsequent ENABLE=1 frames in that batch are discarded from
+ *    motion activation while still refreshing the link heartbeat.
+ */
+void app_shared_apply_cmd_base_vel_ex(const proto_cmd_base_vel_t *cmd,
+                                      uint32_t rx_ts_ms,
+                                      uint8_t batch_had_stop);
 void app_shared_apply_vision_trim(const proto_cmd_vision_trim_t *cmd, uint32_t now_ms);
 void app_shared_apply_yaw_param(const proto_cmd_yaw_param_t *cmd, uint32_t now_ms);
 void app_shared_apply_host_sync(const proto_cmd_host_sync_t *cmd, uint32_t now_ms);
@@ -250,6 +272,10 @@ void app_shared_get_host(app_host_snapshot_t *out);
 uint8_t app_shared_take_vision_event(proto_cmd_vision_trim_t *out_cmd);
 uint8_t app_shared_take_reset_odom_event(void);
 uint8_t app_shared_take_clear_fault_event(void);
+uint8_t app_shared_take_soft_estop_pending(void);
+uint8_t app_shared_take_stop_req_pending(void);
+uint32_t app_shared_get_brake_gen(void);
+uint32_t app_shared_bump_brake_gen(void);
 
 /* Safety FSM mutations of the command snapshot. */
 void app_shared_clear_motion_enable(void);   /* speeds = 0, clear ENABLE only (keeps SOFT_ESTOP) */

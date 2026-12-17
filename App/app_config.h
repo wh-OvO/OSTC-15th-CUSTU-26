@@ -101,4 +101,17 @@
 #define APP_CAN_RECOVERY_RETRY_MS 100U   /* minimum spacing between Bus-Off recovery attempts */
 #define APP_HEARTBEAT_TIMEOUT_MS  300U   /* mirrors PROTO_HEARTBEAT_TIMEOUT_MS (strict >) */
 
+/*
+ * Independent motion command validity window (P0-1: decouple 0x101 motion
+ * freshness from 0x104 link heartbeat so 0x104 alone cannot keep an old 0x101
+ * velocity command driving indefinitely).
+ *
+ * Set to 0U only for legacy single-shot bench tools; production default is
+ * 250 ms (strict > / >=: provisional bench default, MUST be calibrated on the
+ * real chassis together with I_max, T_detect, T_brake and D_avail).
+ */
+#ifndef APP_CMD_VEL_TIMEOUT_MS
+#define APP_CMD_VEL_TIMEOUT_MS    250U
+#endif
+
 #endif /* APP_CONFIG_H */

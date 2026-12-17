@@ -26,8 +26,8 @@
 
 逆解通用形式：`omega_i = (vx + sigma_i*vy + c_i*wz) / R`。
 
-- `CTRL_MECANUM_LAYOUT_TOP_X`（默认，宏值 0）：俯视 X，`sigma=(-1,+1,+1,-1)`，`c=(-k,+k,-k,+k)`，`k=LX+LY=0.19585 m`。竞赛装车使用此默认。
-- `CTRL_MECANUM_LAYOUT_CONTACT_X`（宏值 1）：着地/透视 X，等价俯视 O，所有滚子手性反向：`sigma=(+1,-1,-1,+1)`，`c=(+d,-d,+d,-d)`，`d=LX-LY=-0.00785 m`。它保留完整 3 自由度可逆性，但这台近方形底盘在该布局下 yaw 力臂很小，仅作为装车极性对照/一键切换。
+- `CTRL_MECANUM_LAYOUT_TOP_X`（默认，宏值 0）：俯视 X，`sigma=(-1,+1,+1,-1)`，`c=(-k,+k,-k,+k)`，`k=LX+LY=0.1002+0.0575=0.1577 m`（实物轴距 200.4 mm、轮距 115 mm）。竞赛装车使用此默认。
+- `CTRL_MECANUM_LAYOUT_CONTACT_X`（宏值 1）：着地/透视 X，等价俯视 O，所有滚子手性反向：`sigma=(+1,-1,-1,+1)`，`c=(+d,-d,+d,-d)`，`d=LX-LY=0.0427 m`。它保留完整 3 自由度可逆性，但该布局 yaw 力臂只有 TOP_X 的约 27%，仅作为装车极性对照/一键切换。
 - 编译时在编译命令加 `-DCTRL_MECANUM_LAYOUT=CTRL_MECANUM_LAYOUT_CONTACT_X` 即可将默认模型切为着地 X；`mecanum_model_init()` 也可在运行时显式选择任一模型。
 - 逆解遇到任一轮超 `max_wheel_rad_s` 时四轮乘同一 `scale`，`vx_eff/vy_eff/wz_eff = scale*(vx,vy,wz)`；不改变斜走方向，不产生单轮硬截断导致的跑偏。
 

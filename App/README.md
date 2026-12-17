@@ -106,9 +106,11 @@ HMI 位：`hmi_bits.bit0=START_BTN` 为消抖后 PE3 电平；`bit1=TEAM_IS_WHIT
 - 当前无 FreeRTOS 的 stub/主机构建中该接口返回全 0（不存在 RTOS 任务栈），这不是“实测零消耗”。真实栈余量必须在上板运行 FreeRTOS 后读取；若某任务剩余过小再加栈，勿把建议栈深当实测结果。
 - 动态堆预算：`configTOTAL_HEAP_SIZE=48 KiB`；7 任务栈 20 KiB，其余给 TCB/空闲任务等。未启用软件定时器（`configUSE_TIMERS=0`）以节省堆与任务数；若 CubeMX2 配置启用了额外中间件任务，需相应核算堆并避免动到控制任务优先级/栈。
 
-## 5. CubeMX2 一键接入（5 步到 `.elf` 烧录）
+## 5. 真实固件接入（2026-12-17：CubeMX 1 已产出固件；CubeMX2 为备选路线）
 
-当前仓库**没有** CubeMX2 生成的 HAL/FreeRTOS/CMSIS 源码，故 `arm-stub-debug/arm-stub-spi2` 是当前可真实编译验证的目标；`arm-cubemx-debug` 已预置并对接好，但需先完成以下 CubeMX2 生成才会有厂商源码可链接（否则配置阶段会以明确错误提示缺失固件目标，这是实际情况而非脚本故障）。
+> **当前实做更新**：本机 F 板使用 **STM32CubeMX 1 v6.12.1**（CubeMX2 不支持 DevEBox F 板）。既有工程 [`f407vet6/`](../f407vet6/README.md) 已修复 `.ioc`、生成 HAL/CMSIS，并由 `cmake/user_app.cmake` 接入本仓库 App/BSP/Control/Protocol + `STM32Cube_FW_F4 V1.28.3` 的 FreeRTOS 内核；在仓库根执行 `cmake --preset arm-cubemx-debug && cmake --build --preset arm-cubemx-debug` 已产出 `build/arm-cubemx-debug/firmware/f407vet6.elf/.bin/.hex/.map`（体积/内存与验证边界见 `f407vet6/README.md`）。**CubeMX 的 FREERTOS/CMSIS_V2 中间件保持关闭**（否则覆盖本仓库 `Core/Inc/FreeRTOSConfig.h` 并生成冲突默认任务）；内核源码由 `cmake/user_app.cmake` 从已安装的 STM32CubeF4 包接入，本文件 §5 以下 CubeMX2 编号步骤作为将来迁移到 CubeMX2/G 板时的参考，不是当前 F 板构建前置条件。
+
+以下为原 **CubeMX2 备选路线**说明（其中的 `Core/Inc/FreeRTOSConfig.h`、应用句柄接入与测试要求同样适用于 CubeMX 1；具体当前工程步骤以 `f407vet6/README.md` 为准）：
 
 1. **CubeMX2 建立工程**：芯片 STM32F407VETx，工程路径指向本目录；按 `docs/02` 配置 HSE=8 MHz→168 MHz、TIM6 为 HAL timebase、FreeRTOS SysTick 1 kHz、NVIC 分组 4、SysTick/PendSV=15、所有启用外设抢占优先级在 5..15；按 BSP/README §3.1 配好 4 路 PWM、4 路编码器、USART2 WIT 或 SPI2 ICM、ADC1 5 通道 DMA、CAN1 1 Mbps（Normal、Prescaler=3、BS1=11、BS2=2、SJW=1）、USART1/3 DMA、I2C1；生成代码到本目录，得到 `cmake/stm32cubemx/CMakeLists.txt`、HAL/FreeRTOS/CMSIS 与 Cube 生成的 `Core/`。若生成器提示覆盖本仓库 `Core/Inc/FreeRTOSConfig.h` 或 `Core/Src/main.c`，保留本文档的配置值/`USER CODE` 区块（或使用生成器“保留用户代码/不覆盖”选项）。
 2. **追加一行（唯一需要改生成根文件的地方）**：在 CubeMX2 生成的根 `CMakeLists.txt` **末尾**（`add_executable`/生成 target 已存在之后）加 `include(cmake/user_app.cmake)`。它不会改写 `cmake/stm32cubemx/`、启动文件或链接脚本；以后 CubeMX2 重新生成根文件时保留/重新追加这一行即可。
@@ -142,20 +144,18 @@ HMI 位：`hmi_bits.bit0=START_BTN` 为消抖后 PE3 电平；`bit1=TEAM_IS_WHIT
 
 ### 5.1 CMake 文件结构
 
-- `cmake/gcc-arm-none-eabi.cmake`：Generic/ARM 工具链，`CMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY`，`-mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb`，自动寻找 `D:/STM32CubeCLT_1.22.0/GNU-tools-for-STM32/bin/arm-none-eabi-*` 或 PATH；设置 OBJCOPY/SIZE 供固件 POST_BUILD。
-- `cmake/user_app.cmake`：定义 `chess_protocol`、`chess_control`、`chess_bsp`、`chess_app` 四个 OBJECT 库（+ stub 专用 `chess_core`），统一 `-std=c99 -Wall -Wextra -Werror -Wpedantic -fdata-sections -ffunction-sections -fno-common` 与选项宏；standalone 时聚合为 `libchess_ec_firmware.a`，在生成 root 中被 include 时自动 `target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE chess_app)`。
-- `CMakeLists.txt`：本仓库独立静态核验入口（仅 `include(cmake/user_app.cmake)`）。未来 CubeMX2 改写根文件后以生成的文件为准，只需保留那一行 include。
-- `CMakePresets.json`：`arm-stub-debug`（WIT_UART）、`arm-stub-spi2`（SPI2_ICM42688）、`arm-cubemx-debug`（`USE_HAL_DRIVER=1 -DUSE_FREERTOS=1`，输出 ELF/BIN/HEX/size）。前两个不定义 HAL/FreeRTOS 宏，不包含生成源码。
+- `cmake/gcc-arm-none-eabi.cmake`：Generic/ARM 工具链，自动寻找 `D:/STM32CubeCLT_1.22.0/GNU-tools-for-STM32/bin/arm-none-eabi-*` 或 PATH；`-mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb`，设置 OBJCOPY/SIZE。
+- `cmake/user_app.cmake`：定义 `chess_protocol`、`chess_control`、`chess_bsp`、`chess_app` 四个 OBJECT 库；固件模式（`APP_BUILD_FIRMWARE_EXE=ON`）额外接入 `STM32Cube_FW_F4` 的 FreeRTOS 内核 `chess_freertos` 与 `m`，并链接到生成 target；stub-only 的 `chess_core`/`libchess_ec_firmware.a` 仅在独立根 `APP_STANDALONE_ROOT` 时创建。应用对象统一 `-std=c99 -Wall -Wextra -Werror -Wpedantic -fdata-sections -ffunction-sections -fno-common`。
+- `CMakeLists.txt`：`APP_BUILD_FIRMWARE_EXE=ON` 时 `add_subdirectory(f407vet6 firmware)` 构建真实固件；否则走独立 stub 静态核验。
+- `CMakePresets.json`：`arm-stub-debug`（WIT_UART）、`arm-stub-spi2`（SPI2_ICM42688）、`arm-cubemx-debug`（固件，输出 `build/arm-cubemx-debug/firmware/f407vet6.elf/.bin/.hex/.map`）。
 
 ## 6. 已实测验证
 
 环境：Windows 11；STM32CubeCLT 1.22.0（CMake 4.3.1、Ninja 1.13.2、arm-none-eabi-gcc 14.3.1）；Visual Studio 18 Community `vcvars64.bat` + Swift `clang-cl`。
 
-1. `cmake --preset arm-stub-debug && cmake --build --preset arm-stub-debug`：Ninja 27 个编译步骤 + 归档，`-std=c99 -Wall -Wextra -Werror -Wpedantic -Og -g3` **0 warning / 0 error**，产出 `build/arm-stub-debug/libchess_ec_firmware.a`，`arm-none-eabi-ar t` 列出 26 个目标文件（Protocol 4 + Control 4 + BSP 13 含空桩 + App 4 + Core 1）。
-2. `cmake --preset arm-stub-spi2 && cmake --build --preset arm-stub-spi2`：`APP_IMU_BACKEND=SPI2_ICM42688`、`BSP_IMU_BACKEND_SPI2_ICM42688=1` 全量 ARM 重编 **0 warning / 0 error**，产出 `build/arm-stub-spi2/libchess_ec_firmware.a`。
-3. 主机集成测试（`pwsh -NoProfile -File App/tests/run_host_integration.ps1 -Backend ...`，`clang-cl /TC /std:c11 /W4 /WX /O2`，真实 Protocol/*.c + Control 4 文件 + BSP 除 `bsp_hal_stub.c` 外全部驱动 + App 4 文件 + `hal_fake.c` + 测试，**0 warning**）：
-   - **WIT_UART**：8 组 / 8 通过 / 390 个检查点 / 0 失败。
-   - **SPI2_ICM42688 + Mahony**：8 组 / 8 通过 / 416 个检查点 / 0 失败。
-   - 覆盖：PA15 未高时停留 BOOT_CHECK；安全空闲刹车；本地 PE3/K1/PE4 消抖与上报；非法 DLC=7 的 0x101 及 0x102/0x103 不喂狗；0x104+0x101 使能进入 ARMED_RUN；真实 `bsp_can1_send()` 发出的 0x201/0x202/0x203/0x204 全部经 `proto_can_unpack_*` 解码核对（轮速、速度、里程计、电压、状态、HMI 位、uptime）；USART1 备用二进制帧解析；0x103 target_yaw/max_pwm/accel 与 0x101 `YAW_LOCK` 实际改变左右轮目标并受 65% 限幅；0x102 REL_ALIGN(+100,-50 mm,+20 mrad) 与 ABS_ODOM_RESET(500,-300 mm,250 mrad) 实际改变里程计和 flags；0x103 RESET_ODOM 清零；停喂后 300 ms 边界仍 RUN、301 ms 变 SAFE_IDLE+HB_TIMEOUT+四轮 BRAKE+当拍事件 0x204；单发 ENABLE 无法绕过锁存；心跳+CLEAR 后 SAFE_IDLE 且 flags 清零，仅 0x104 保持空闲，下一帧新 ENABLE 才恢复；FR 单轮堵转 125 ms 左右触发 STALL_PROTECT、PWM≤20%、stall_mask=FR、STALL_ANY、即时事件帧，放开后自动回 ARMED_RUN；PE0 硬件急停 20~30 ms 消抖后刹车锁存、急停期间 CLEAR 被拒、释放后仍需显式 CLEAR；软件 SOFT_ESTOP 锁存、带 SOFT_ESTOP 时 CLEAR 被拒、撤销后再 CLEAR；10.4 V 欠压立即刹停、10.65 V 滞回保持、10.9 V 源恢复不自动清位、显式 CLEAR 后恢复；VOFA+ 单帧 44 字节与 `proto_vofa_pack()` 逐字节一致（含 10 个 float32 与 `00 00 80 7F` 帧尾）；SPI2 构建另外验证 ICM-42688-P 寄存器初始化/18 字节 DMA 突发、16 样本零偏标定、静止 +0.0202 rad/s 偏置被补偿到 ~0、注入 +235 LSB 后 `yaw_rate≈0.250 rad/s` 且 200 ms 积分 yaw≈0.050 rad、Mahony 航向进入里程计与 0x201/0x202，VOFA 航向通道随融合角变化。
+1. `cmake --preset arm-cubemx-debug && cmake --build --preset arm-cubemx-debug`（真实 HAL + FreeRTOS 内核，Debug）：通过，产出 `build/arm-cubemx-debug/firmware/f407vet6.elf`（text=108960 / data=112 / bss=61048）、`.bin` 109080 B、`.hex`、`.map`；链接器报告 RAM 61152 B（46.66%）、FLASH 109080 B（20.81%）；ELF `.isr_vector` 位于 `0x08000000`，SVC/PendSV/SysTick 及外设 IRQ 向量已核对，`nm -u` 无未定义符号。详细：`f407vet6/README.md`。
+2. `arm-stub-debug`/`arm-stub-spi2` 静态归档：均通过（0 warning/0 error）。
+3. 主机集成测试（`run_host_integration.ps1`，`clang-cl /TC /std:c11 /W4 /WX /O2`，真实 Protocol+Control+BSP+App+`hal_fake.c`+测试）：**WIT_UART 9 组 / 9 通过 / 424 检查点 / 0 失败**；**SPI2_ICM42688 + Mahony 9 组 / 9 通过 / 450 检查点 / 0 失败**；覆盖项包括安全/BSP 初始化、CAN/串口/VOFA 帧、急停/欠压/堵转/心跳、DWT profiler/watchpoint/黑盒与 SPI2 MEMS 融合（详见测试源码）。
+4. Control 独立单测（`Control/tests/test_control.c` + 4 个 Control 源，clang-cl 主机）：**396 checks / 0 失败**；实测打印几何 `lx=0.10020 ly=0.05750 k=0.15770`（实物轴距 200.4mm、轮距 115mm）。
 
-> 上述为**主机 HAL 边界替身 + ARM 静态编译**证据，不等于真实 HAL 链接、真实 FreeRTOS 调度时序、真实 CAN 收发器/电机/IMU 电气验证；`arm-cubemx-debug` 与烧录任务需在 CubeMX2 产物和实车到位后执行。未进行任何提交/推送。
+> 上述为**真实 ARM 链接 + 主机 HAL 边界替身**证据；不等于上板运行、真实 FreeRTOS 调度时序、真实 CAN 收发器/电机/IMU 电气验证。**尚未 SWD 烧录或上实车**，SPI2 变体也尚未用 `_spi2.ioc` 重生成工程（且需先补 BSP 的 USART3 TX 无 DMA 回退）。未进行任何提交/推送。

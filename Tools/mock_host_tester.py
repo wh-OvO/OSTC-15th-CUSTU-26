@@ -152,7 +152,7 @@ class VirtualSlave:
             # 简化占位遥测：仅用于验证四轮转速帧打包/解码，不宣称精确运动学。
             k = 600.0 / (math.pi * 80.0)
             base = self.vx_meas_mm_s * k
-            turn = self.wz_meas_mrad_s * 0.19585 * k
+            turn = self.wz_meas_mrad_s * 0.1577 * k
             self.fl_rpm_x10 = self._wrap_i16(int(round(base + turn)))
             self.fr_rpm_x10 = self._wrap_i16(int(round(base - turn)))
             self.rl_rpm_x10 = self._wrap_i16(int(round(base - turn)))

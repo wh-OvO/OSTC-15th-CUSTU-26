@@ -63,6 +63,12 @@
 #define configCHECK_FOR_STACK_OVERFLOW           2
 #define configUSE_DAEMON_TASK_STARTUP_HOOK       0
 
+/* ------------------------- optional kernel functions ---------------------- */
+/* Explicitly required by App/app_rtos_port.h (native FreeRTOS branch). */
+#define INCLUDE_vTaskDelay                     1
+#define INCLUDE_vTaskDelayUntil                1
+#define INCLUDE_uxTaskGetStackHighWaterMark    1
+
 /* ------------------------ Cortex-M interrupt priorities ------------------ */
 /* STM32F407xx implements 4 priority bits (16 preemption levels, 0 sub-prio). */
 #define configPRIO_BITS                          4
@@ -91,8 +97,12 @@
 
 /* ------------------------------ asserts ---------------------------------- */
 /* FreeRTOS recommends leaving this enabled in development. Fatal trap. */
+#ifndef CHESS_ASSERT_SAFE_BRAKE_DECLARED
+#define CHESS_ASSERT_SAFE_BRAKE_DECLARED
+extern void App_AssertBrakeHook(void);
+#endif
 #define configASSERT(x) \
-    do { if ((x) == 0) { taskDISABLE_INTERRUPTS(); for (;;) { } } } while (0)
+    do { if ((x) == 0) { App_AssertBrakeHook(); taskDISABLE_INTERRUPTS(); for (;;) { } } } while (0)
 
 /* ---------------------- Cortex-M4F port compatibility -------------------- */
 #ifndef configENABLE_FPU
@@ -112,5 +122,15 @@
 #ifndef configTASK_NOTIFICATION_ARRAY_ENTRIES
 #define configTASK_NOTIFICATION_ARRAY_ENTRIES    1
 #endif
+
+/* ------------------- Cortex-M4F trap/exception vector mapping ------------ */
+/*
+ * CubeMX 1 (f407vet6, RTOS middleware disabled) leaves SVC_Handler,
+ * PendSV_Handler and SysTick_Handler as the weak startup defaults. Map the
+ * FreeRTOS GCC/ARM_CM4F port entry points onto those CMSIS vector names.
+ */
+#define vPortSVCHandler                         SVC_Handler
+#define xPortPendSVHandler                      PendSV_Handler
+#define xPortSysTickHandler                     SysTick_Handler
 
 #endif /* FREERTOS_CONFIG_H */

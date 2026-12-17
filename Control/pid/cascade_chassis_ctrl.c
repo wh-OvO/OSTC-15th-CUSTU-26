@@ -70,6 +70,8 @@ void chassis_ctrl_default_config(chassis_ctrl_config_t *config)
     config->stall_min_rpm = CTRL_DEFAULT_STALL_MIN_RPM;
     config->stall_hold_ms = CTRL_DEFAULT_STALL_HOLD_MS;
     config->stall_derate_pwm_pct = CTRL_DEFAULT_STALL_DERATE_PCT;
+    config->stall_limit_ratio = CTRL_DEFAULT_STALL_LIMIT_RATIO;
+    config->stall_target_min_rpm = CTRL_DEFAULT_STALL_TARGET_MIN_RPM;
 
     config->current_loop_enabled = 0U;
     config->current_full_scale_a = CTRL_DEFAULT_CURRENT_FULL_A;
@@ -161,6 +163,14 @@ void chassis_ctrl_init(chassis_ctrl_t *ctrl, const chassis_ctrl_config_t *config
 
     ctrl->push_pwm_pct = clamp_pct(fabsf(ctrl_finite_or(cfg->push_pwm_pct, CTRL_DEFAULT_PUSH_PWM_PCT)));
     ctrl->stall_derate_pwm_pct = clamp_pct(fabsf(ctrl_finite_or(cfg->stall_derate_pwm_pct, CTRL_DEFAULT_STALL_DERATE_PCT)));
+    {
+        float ratio = ctrl_finite_or(cfg->stall_limit_ratio, CTRL_DEFAULT_STALL_LIMIT_RATIO);
+        if (ratio <= 0.0f || ratio > 1.0f) {
+            ratio = CTRL_DEFAULT_STALL_LIMIT_RATIO;
+        }
+        ctrl->stall_limit_ratio = ratio;
+        ctrl->stall_target_min_rpm = fabsf(ctrl_finite_or(cfg->stall_target_min_rpm, CTRL_DEFAULT_STALL_TARGET_MIN_RPM));
+    }
     ctrl->current_full_scale_a = fabsf(ctrl_finite_or(cfg->current_full_scale_a, CTRL_DEFAULT_CURRENT_FULL_A));
     ctrl->current_loop_enabled = (cfg->current_loop_enabled != 0U) ? 1U : 0U;
 
@@ -383,7 +393,14 @@ void chassis_ctrl_step(chassis_ctrl_t *ctrl, const chassis_ctrl_input_t *input)
     }
 
     for (i = 0; i < 4; ++i) {
-        if (stall_detector_update(&ctrl->stall[i], candidates[i], rpm_meas[i], CTRL_DT_INNER) != 0U) {
+        if (stall_detector_update_adaptive(&ctrl->stall[i],
+                                           candidates[i],
+                                           rpm_meas[i],
+                                           ctrl->rpm_target[i],
+                                           max_pwm,
+                                           ctrl->stall_limit_ratio,
+                                           ctrl->stall_target_min_rpm,
+                                           CTRL_DT_INNER) != 0U) {
             mask |= (uint8_t)(1U << i);
         }
     }

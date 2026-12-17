@@ -438,3 +438,65 @@ uint8_t stall_detector_update(stall_detector_t *det,
     }
     return det->triggered;
 }
+
+uint8_t stall_detector_update_adaptive(stall_detector_t *det,
+                                       float pwm_pct, float meas_rpm,
+                                       float target_rpm, float active_limit_pct,
+                                       float limit_ratio, float min_target_rpm,
+                                       float dt_s)
+{
+    float pwm_abs;
+    float rpm_abs;
+    float tgt_abs;
+    float eff_thr;
+    uint8_t stalled_condition;
+
+    if (det == NULL) {
+        return 0U;
+    }
+    pwm_pct = ctrl_finite_or(pwm_pct, 0.0f);
+    meas_rpm = ctrl_finite_or(meas_rpm, 0.0f);
+    target_rpm = ctrl_finite_or(target_rpm, 0.0f);
+    active_limit_pct = fabsf(ctrl_finite_or(active_limit_pct, 0.0f));
+    limit_ratio = ctrl_finite_or(limit_ratio, CTRL_DEFAULT_STALL_LIMIT_RATIO);
+    min_target_rpm = fabsf(ctrl_finite_or(min_target_rpm, CTRL_DEFAULT_STALL_TARGET_MIN_RPM));
+
+    pwm_abs = fabsf(pwm_pct);
+    rpm_abs = fabsf(meas_rpm);
+    tgt_abs = fabsf(target_rpm);
+
+    if (det->triggered != 0U) {
+        if (rpm_abs >= det->min_rpm) {
+            det->triggered = 0U;
+            det->timer_ms = 0.0f;
+        }
+        return det->triggered;
+    }
+
+    eff_thr = det->pwm_threshold;
+    if ((active_limit_pct > 0.0f) && (limit_ratio > 0.0f) && (limit_ratio <= 1.0f)) {
+        float scaled = active_limit_pct * limit_ratio;
+        if (scaled < eff_thr) {
+            eff_thr = scaled;
+        }
+    }
+
+    stalled_condition = ((tgt_abs > min_target_rpm) &&
+                         (eff_thr > 0.0f) &&
+                         (pwm_abs >= eff_thr) &&
+                         (rpm_abs < det->min_rpm) &&
+                         (rpm_abs < (0.5f * tgt_abs))) ? 1U : 0U;
+
+    if (stalled_condition != 0U) {
+        if (isfinite(dt_s) && dt_s > 0.0f) {
+            det->timer_ms += dt_s * 1000.0f;
+        }
+        if (det->timer_ms + 1.0e-4f >= det->hold_ms) {
+            det->timer_ms = det->hold_ms;
+            det->triggered = 1U;
+        }
+    } else {
+        det->timer_ms = 0.0f;
+    }
+    return det->triggered;
+}

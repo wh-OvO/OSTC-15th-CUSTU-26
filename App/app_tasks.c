@@ -268,6 +268,9 @@ void app_task_control_step(uint32_t now_ms)
     app_motion_snapshot_t out;
     chassis_ctrl_input_t in;
     bsp_status_t enc_st;
+    uint32_t gen0;
+    uint32_t cmd_age;
+    uint8_t host_allows_drive;
     uint8_t i;
     APP_PROF_BEGIN();
 
@@ -294,12 +297,32 @@ void app_task_control_step(uint32_t now_ms)
 
     /* 2) Only ARMED_RUN and STALL_PROTECT may drive the power stage. */
     app_shared_get_safety(&safe);
-    if (task_motion_state_allows_drive(safe.fsm_state) == 0U) {
+    app_shared_get_host(&host);
+    gen0 = host.brake_gen;
+    host_allows_drive = ((host.have_cmd_base_vel != 0U) &&
+                         (host.soft_estop_pending == 0U) &&
+                         (host.stop_req_pending == 0U) &&
+                         ((host.cmd_base_vel.ctrl_flags & (uint8_t)PROTO_CTRL_ENABLE) != 0U) &&
+                         ((host.cmd_base_vel.ctrl_flags & (uint8_t)PROTO_CTRL_SOFT_ESTOP) == 0U)) ? 1U : 0U;
+#if (APP_CMD_VEL_TIMEOUT_MS > 0U)
+    cmd_age = (uint32_t)(now_ms - host.last_cmd_vel_ms);
+    if ((host.cmd_vel_fresh_seen == 0U) ||
+        (cmd_age >= 0x80000000UL) ||
+        (cmd_age >= (uint32_t)APP_CMD_VEL_TIMEOUT_MS)) {
+        host_allows_drive = 0U;
+    }
+#else
+    cmd_age = 0U;
+    (void)cmd_age;
+#endif
+    /* EXTRA-COAST + P0-1 dual-check: if FSM is non-driving OR a stop/estop/
+     * timeout already occurred between Safety ticks (odd 5 ms Control tick),
+     * reset controller and apply active BRAKE immediately instead of COAST. */
+    if ((task_motion_state_allows_drive(safe.fsm_state) == 0U) || (host_allows_drive == 0U)) {
         control_publish_inactive(now_ms);
         APP_PROF_END(BSP_DWT_SLOT_CONTROL);
         return;
     }
-    app_shared_get_host(&host);
     app_shared_get_odom(&odom);
     app_shared_get_power(&pwr);
 
@@ -359,11 +382,63 @@ void app_task_control_step(uint32_t now_ms)
         }
         out.pwm_out_pct[i] = pct;
         out.pwm_duty[i] = duty;
-        if (bsp_motor_set_duty(i, duty) != BSP_OK) {
-            out.error_count++;
-            app_shared_diag_add(APP_DIAG_CONTROL_ERROR, 1U);
+    }
+
+    /* Terminal preemption guard (brake_gen + live FSM/host re-check inside a
+     * short critical section): if Task_Safety or Comm_Rx commanded a stop/brake
+     * while Task_Control was computing, abort PWM writes and actively brake. */
+    {
+        app_critical_state_t crit;
+        app_safety_snapshot_t safe_now;
+        app_host_snapshot_t host_now;
+        uint8_t commit_ok = 1U;
+        uint32_t commit_now_ms;
+#ifdef USE_FREERTOS
+        commit_now_ms = app_rtos_now_ms();
+#else
+        commit_now_ms = now_ms;
+#endif
+        crit = app_critical_enter();
+        app_shared_get_safety(&safe_now);
+        app_shared_get_host(&host_now);
+        if ((host_now.brake_gen != gen0) ||
+            (task_motion_state_allows_drive(safe_now.fsm_state) == 0U) ||
+            (host_now.soft_estop_pending != 0U) ||
+            (host_now.stop_req_pending != 0U) ||
+            ((host_now.cmd_base_vel.ctrl_flags & (uint8_t)PROTO_CTRL_ENABLE) == 0U) ||
+            ((host_now.cmd_base_vel.ctrl_flags & (uint8_t)PROTO_CTRL_SOFT_ESTOP) != 0U)) {
+            commit_ok = 0U;
+        }
+#if (APP_CMD_VEL_TIMEOUT_MS > 0U)
+        else {
+            uint32_t age_now = (uint32_t)(commit_now_ms - host_now.last_cmd_vel_ms);
+            if ((host_now.cmd_vel_fresh_seen == 0U) ||
+                (age_now >= 0x80000000UL) ||
+                (age_now >= (uint32_t)APP_CMD_VEL_TIMEOUT_MS)) {
+                commit_ok = 0U;
+            }
+        }
+#endif
+        if (commit_ok != 0U) {
+            for (i = 0U; i < APP_WHEEL_COUNT; i++) {
+                if (bsp_motor_set_duty(i, out.pwm_duty[i]) != BSP_OK) {
+                    out.error_count++;
+                    app_shared_diag_add(APP_DIAG_CONTROL_ERROR, 1U);
+                }
+            }
+        } else {
+            (void)bsp_motor_brake_all();
+        }
+        app_critical_exit(crit);
+
+        if (commit_ok == 0U) {
+            app_shared_diag_add(APP_DIAG_CONTROL_BRAKE_ABORT, 1U);
+            control_publish_inactive(commit_now_ms);
+            APP_PROF_END(BSP_DWT_SLOT_CONTROL);
+            return;
         }
     }
+
     g_motion = out;
     app_shared_set_motion(&g_motion);
     APP_PROF_END(BSP_DWT_SLOT_CONTROL);
@@ -606,7 +681,8 @@ static proto_uart_parser_t g_uart_parser;
 /* Returns 1 only for a syntactically/semantically valid 0x101..0x104 frame.
  * Heartbeat timestamps are refreshed exclusively inside the 0x101/0x104
  * appliers, so invalid/other frames can never feed the watchdog. */
-static uint8_t comm_rx_dispatch(uint16_t std_id, const uint8_t *data, uint8_t dlc, uint32_t now_ms)
+static uint8_t comm_rx_dispatch(uint16_t std_id, const uint8_t *data, uint8_t dlc,
+                                uint32_t rx_ts_ms, uint8_t *batch_had_stop)
 {
     if ((data == NULL) || (dlc != (uint8_t)PROTO_CAN_DLC)) {
         return 0U;
@@ -615,7 +691,14 @@ static uint8_t comm_rx_dispatch(uint16_t std_id, const uint8_t *data, uint8_t dl
     case PROTO_ID_CMD_BASE_VEL: {
         proto_cmd_base_vel_t msg;
         if (proto_can_unpack_cmd_base_vel(data, (size_t)dlc, &msg) == PROTO_OK) {
-            app_shared_apply_cmd_base_vel(&msg, now_ms);
+            uint8_t had_stop = (batch_had_stop != NULL) ? *batch_had_stop : 0U;
+            if (((msg.ctrl_flags & (uint8_t)PROTO_CTRL_SOFT_ESTOP) != 0U) ||
+                ((msg.ctrl_flags & (uint8_t)PROTO_CTRL_ENABLE) == 0U)) {
+                if (batch_had_stop != NULL) {
+                    *batch_had_stop = 1U;
+                }
+            }
+            app_shared_apply_cmd_base_vel_ex(&msg, rx_ts_ms, had_stop);
             app_shared_diag_add(APP_DIAG_RX_CMD_101, 1U);
             return 1U;
         }
@@ -624,7 +707,7 @@ static uint8_t comm_rx_dispatch(uint16_t std_id, const uint8_t *data, uint8_t dl
     case PROTO_ID_CMD_VISION_TRIM: {
         proto_cmd_vision_trim_t msg;
         if (proto_can_unpack_cmd_vision_trim(data, (size_t)dlc, &msg) == PROTO_OK) {
-            app_shared_apply_vision_trim(&msg, now_ms);
+            app_shared_apply_vision_trim(&msg, rx_ts_ms);
             app_shared_diag_add(APP_DIAG_RX_VISION_102, 1U);
             return 1U;
         }
@@ -633,7 +716,7 @@ static uint8_t comm_rx_dispatch(uint16_t std_id, const uint8_t *data, uint8_t dl
     case PROTO_ID_CMD_YAW_PARAM: {
         proto_cmd_yaw_param_t msg;
         if (proto_can_unpack_cmd_yaw_param(data, (size_t)dlc, &msg) == PROTO_OK) {
-            app_shared_apply_yaw_param(&msg, now_ms);
+            app_shared_apply_yaw_param(&msg, rx_ts_ms);
             app_shared_diag_add(APP_DIAG_RX_YAW_103, 1U);
             return 1U;
         }
@@ -642,7 +725,7 @@ static uint8_t comm_rx_dispatch(uint16_t std_id, const uint8_t *data, uint8_t dl
     case PROTO_ID_CMD_HOST_SYNC: {
         proto_cmd_host_sync_t msg;
         if (proto_can_unpack_cmd_host_sync(data, (size_t)dlc, &msg) == PROTO_OK) {
-            app_shared_apply_host_sync(&msg, now_ms);
+            app_shared_apply_host_sync(&msg, rx_ts_ms);
             app_shared_diag_add(APP_DIAG_RX_HOST_104, 1U);
             return 1U;
         }
@@ -660,6 +743,7 @@ void app_task_comm_rx_step(uint32_t now_ms)
     uint32_t guard = 0U;
     uint32_t valid_n = 0U;
     uint32_t invalid_n = 0U;
+    uint8_t batch_had_stop = 0U;
     uint8_t buf[32];
     uint32_t n;
     uint32_t i;
@@ -668,9 +752,15 @@ void app_task_comm_rx_step(uint32_t now_ms)
     /* Primary channel: CAN1. Bound the work per activation so RX can never
      * starve Task_Control even under a flood. */
     while ((guard < 64U) && (bsp_can1_receive(&f) != 0U)) {
+        /* Convert CAN ISR HAL_GetTick() (TIM6) age into the FreeRTOS now_ms
+         * (SysTick) clock domain so TIM6/SysTick boot-time offset never causes
+         * false timeout or future-timestamp rejection. */
+        uint32_t hal_now = HAL_GetTick();
+        uint32_t q_age = (uint32_t)(hal_now - f.timestamp_ms);
+        uint32_t rx_ts = (q_age < 0x80000000UL) ? (uint32_t)(now_ms - q_age) : now_ms;
         guard++;
         app_shared_diag_add(APP_DIAG_RX_CAN_FRAME, 1U);
-        if (comm_rx_dispatch(f.std_id, f.data, f.dlc, now_ms) != 0U) {
+        if (comm_rx_dispatch(f.std_id, f.data, f.dlc, rx_ts, &batch_had_stop) != 0U) {
             valid_n++;
         } else {
             invalid_n++;
@@ -692,7 +782,7 @@ void app_task_comm_rx_step(uint32_t now_ms)
     for (i = 0U; i < n; i++) {
         proto_uart_frame_t uf;
         if (proto_uart_parser_feed(&g_uart_parser, buf[i], &uf)) {
-            if (comm_rx_dispatch(uf.id, uf.payload, uf.dlc, now_ms) != 0U) {
+            if (comm_rx_dispatch(uf.id, uf.payload, uf.dlc, now_ms, &batch_had_stop) != 0U) {
                 app_shared_diag_add(APP_DIAG_RX_UART_VALID, 1U);
             } else {
                 app_shared_diag_add(APP_DIAG_RX_UART_INVALID, 1U);
