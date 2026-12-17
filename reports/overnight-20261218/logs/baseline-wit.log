@@ -1,0 +1,26 @@
+============================================================
+ Chess robot App integration test | APP_IMU_BACKEND=WIT_UART (id=1)
+============================================================
+[ RUN  ] T01 power-on BOOT_CHECK -> SAFE_IDLE, PA15 high, motors braked
+[ PASS ] T01 power-on BOOT_CHECK -> SAFE_IDLE                       checks=49 failed=0
+[ RUN  ] T02 HMI keys/team, invalid frames, ARM + 0x201..0x204 telemetry
+[ PASS ] T02 HMI keys/team, invalid frames, ARM + 0x201..0x204 telemetry checks=87 failed=0
+[ RUN  ] T03 0x102 REL/ABS, 0x103 YAW_LOCK/RESET_ODOM, odom corrections
+[ PASS ] T03 0x102 REL/ABS, 0x103 YAW_LOCK/RESET_ODOM, odom corrections checks=48 failed=0
+[ RUN  ] T04 heartbeat: 300 ms OK, 301 ms -> HB_TIMEOUT + brake + immediate 0x204
+[ PASS ] T04 heartbeat: 300 ms OK, 301 ms -> HB_TIMEOUT + brake + immediate 0x204 checks=30 failed=0
+[ RUN  ] T05 latched fault: ENABLE alone ignored; fresh HB + CLEAR_FAULT -> SAFE_IDLE
+[ PASS ] T05 latched fault: ENABLE alone ignored; fresh HB + CLEAR_FAULT -> SAFE_IDLE checks=23 failed=0
+[ RUN  ] T06 single-wheel FR stall -> STALL_PROTECT derate + 0x204 event + auto recovery
+[ PASS ] T06 single-wheel FR stall -> STALL_PROTECT derate + 0x204 event + auto recovery checks=41 failed=0
+[ RUN  ] T07 hw PE0 / sw SOFT_ESTOP / 3S undervoltage: brake, latch, hysteresis, clear
+[ PASS ] T07 hw PE0 / sw SOFT_ESTOP / 3S undervoltage: brake, latch, hysteresis, clear checks=92 failed=0
+[ RUN  ] T08 VOFA+ JustFloat: 10 channels, little-endian float payload + 00 00 80 7F tail
+[ PASS ] T08 VOFA+ JustFloat: 10 channels, little-endian float payload + 00 00 80 7F tail checks=24 failed=0
+[ RUN  ] T09 DWT cycle profiler, 0x6 write watchpoint & crash blackbox
+[ PASS ] T09 DWT cycle profiler, 0x6 write watchpoint & crash blackbox checks=34 failed=0
+[ RUN  ] T10 P0-1(0x104 no keepalive) / P0-2(batch ESTOP) / P0-3(PUSH stall) / EXTRA-COAST
+[ PASS ] T10 P0-1(0x104 no keepalive) / P0-2(batch ESTOP) / P0-3(PUSH stall) / EXTRA-COAST checks=33 failed=0
+------------------------------------------------------------
+SUMMARY: groups=10 passed=10 failed_groups=0 checks=461 failed_checks=0
+RESULT: PASS
