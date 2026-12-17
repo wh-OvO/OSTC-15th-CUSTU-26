@@ -55,7 +55,7 @@ CUSTU freshmen's project for the 15th CNUS Opt-Sci-Tech-Competition in 2027 - el
 
 ## 三、快速构建与自动化验证（Windows + VS Code + STM32CubeCLT）
 
-本仓库已适配 **VS Code + STM32CubeCLT 1.22.0 (`arm-none-eabi-gcc` + `CMake` + `Ninja`)**，当前未放进 CubeMX2 生成库前即可直接跑全量 ARM 编译与端到端仿真验证：
+本仓库已适配 **VS Code + STM32CubeCLT 1.22.0 (`arm-none-eabi-gcc` + `CMake` + `Ninja`)**，包含 CubeMX 1 v6.12.1 真实工程 `f407vet6/`，可直接跑全量 ARM 编译与主机端到端仿真验证：
 
 ```powershell
 # 1. ARM Cortex-M4F 交叉编译验证（默认 WIT 串口 IMU 后端）
@@ -83,10 +83,14 @@ pwsh -NoProfile -File App/tests/run_host_integration.ps1 -Backend SPI2_ICM42688
 
 # 7. Control 独立主机单测（VS Build Tools + clang-cl，自动临时目录清理）
 pwsh -NoProfile -File Control/tests/run_host_tests.ps1
+
+# 8. 一键回归门禁（真实固件构建 + Control/WIT/SPI2 + 协议 + mock + ARM stub + tuning 单测）
+pwsh -NoProfile -File Tools/verify_all.ps1
+# 可选：-SkipFirmware / -SkipStubs / -SkipTuning；日志默认写入 %TEMP% 新目录，可 -LogDir <dir> 指定
 ```
 
 ### 真实固件构建（CubeMX 1 v6.12.1，已产出 `.elf/.bin/.hex`）
-实际工程在 [`f407vet6/`](f407vet6/README.md)（DevEBox F 板使用 CubeMX 1，因为 CubeMX2 不支持该板）：已安装 `STM32Cube_FW_F4 V1.28.3`，生成 HAL/CMSIS 并由 `cmake/user_app.cmake` 接入本仓库 App/BSP/Control/Protocol 与 FreeRTOS 内核（CubeMX 的 CMSIS_V2 中间件保持关闭以防覆盖仓库配置）。根目录 `cmake --build --preset arm-cubemx-debug` 产出 Debug 固件 `build/arm-cubemx-debug/firmware/f407vet6.elf`、`.bin`、`.hex`、`.map`（109080 B Flash / 61152 B RAM）。
+实际工程在 [`f407vet6/`](f407vet6/README.md)（DevEBox F 板使用 CubeMX 1，因为 CubeMX2 不支持该板）：已安装 `STM32Cube_FW_F4 V1.28.3`，生成 HAL/CMSIS 并由 `cmake/user_app.cmake` 接入本仓库 App/BSP/Control/Protocol 与 FreeRTOS 内核（CubeMX 的 CMSIS_V2 中间件保持关闭以防覆盖仓库配置）。根目录 `cmake --build --preset arm-cubemx-debug` 产出 Debug 固件 `build/arm-cubemx-debug/firmware/f407vet6.elf`、`.bin`、`.hex`、`.map`；最新实测链接占用 **110,804 B Flash / 61,208 B RAM**（2026-12-18，详见 [`reports/overnight-20261218/04-safety-hardening.md`](reports/overnight-20261218/04-safety-hardening.md)）。**仍为纯软件/主机夹具与交叉编译证据，未烧录、未上板。**
 
 > **验证边界**：已完成 ARM 交叉编译/链接、ELF 向量表与内存布局检查、CubeMX CLI `.ioc` 往返/生成及主机回归测试；**尚未 SWD 烧录，也未上实车**。旧版 CubeMX2 接入说明保留在 [`App/README.md`](App/README.md)（本机 F 板未采用）；烧录与台架放行仍按 [`docs/04-装车联调与验收手册.md`](docs/04-装车联调与验收手册.md)。
 

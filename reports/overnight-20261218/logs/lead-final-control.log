@@ -1,0 +1,25 @@
+=== Control/ C99 unit test suite ===
+geometry: D=0.0800 R=0.0400 lx=0.10020 ly=0.05750 k=0.15770 beta=45.0 deg
+default layout macro = 0, dt_inner=0.0050 s, dt_outer=0.0100 s
+
+[TEST] mecanum kinematics: geometry, both layouts, roundtrip, saturation
+
+[TEST] odometry: rectangle, wrap continuity, RK2 IMU fusion, vision reset
+
+[TEST] incremental speed PI: dead-zone FF, step convergence, anti-windup, bumpless reset
+
+[TEST] positional PID: +179/-179 boundary, shortest-path lock; slew limiter
+
+[TEST] stall detector: persistence threshold, latch, recovery
+
+[TEST] cascade chassis: dynamic ceilings, selective stall mask, latched brake trip, reset, estop
+
+[TEST] cascade chassis: optional current-loop hook engaged
+
+[TEST] stall brake latch: confirmed stall zeroes target/output and stays latched after wheel recovery
+
+[TEST] Mahony 6-axis: static convergence, bias calibration, pure-yaw tracking
+
+=== SUMMARY ===
+checks=525 failures=0 (pre-Mahony failures=0)
+ALL TESTS PASS

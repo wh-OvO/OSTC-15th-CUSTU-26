@@ -1,0 +1,41 @@
+test_analyze_cli_errors_do_not_traceback (test_wheel_tune.AdapterAndCliTests.test_analyze_cli_errors_do_not_traceback) ... ok
+test_candump_golden_vectors_and_analyzer_rejection (test_wheel_tune.AdapterAndCliTests.test_candump_golden_vectors_and_analyzer_rejection) ... ok
+test_justfloat_decode_resync_and_csv (test_wheel_tune.AdapterAndCliTests.test_justfloat_decode_resync_and_csv) ... ok
+test_markdown_render_standalone_and_fit_failure_paths (test_wheel_tune.AdapterAndCliTests.test_markdown_render_standalone_and_fit_failure_paths) ... ok
+test_simulate_analyze_end_to_end_and_determinism (test_wheel_tune.AdapterAndCliTests.test_simulate_analyze_end_to_end_and_determinism) ... ok
+test_first_order_analytic_step_metrics (test_wheel_tune.MetricsTests.test_first_order_analytic_step_metrics) ... ok
+test_invalid_step_too_small_or_too_short (test_wheel_tune.MetricsTests.test_invalid_step_too_small_or_too_short) ... ok
+test_pwm_rail_fraction_and_imbalance (test_wheel_tune.MetricsTests.test_pwm_rail_fraction_and_imbalance) ... ok
+test_second_order_overshoot_and_negative_step (test_wheel_tune.MetricsTests.test_second_order_overshoot_and_negative_step) ... ok
+test_tail_oscillation_and_ramp_warning (test_wheel_tune.MetricsTests.test_tail_oscillation_and_ramp_warning) ... ok
+test_closed_loop_fopdt_fit_recovers_uniform_plant (test_wheel_tune.ModelingTests.test_closed_loop_fopdt_fit_recovers_uniform_plant) ... ok
+test_imc_formula (test_wheel_tune.ModelingTests.test_imc_formula) ... ok
+test_low_confidence_model_does_not_emit_numeric_candidate (test_wheel_tune.ModelingTests.test_low_confidence_model_does_not_emit_numeric_candidate) ... ok
+test_simulate_response_is_deterministic_and_bounded (test_wheel_tune.ModelingTests.test_simulate_response_is_deterministic_and_bounded) ... ok
+test_long_gap_bad_header_and_missing_target_are_rejected (test_wheel_tune.TelemetryTests.test_long_gap_bad_header_and_missing_target_are_rejected) ... ok
+test_name_bad_numeric_and_boundary_missing (test_wheel_tune.TelemetryTests.test_name_bad_numeric_and_boundary_missing) ... ok
+test_voifa_template_alias_conversion_and_single_missing_actual (test_wheel_tune.TelemetryTests.test_voifa_template_alias_conversion_and_single_missing_actual) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 1.001s
+
+OK
+[JustFloat→CSV] 8 帧，假定采样率 20 Hz；丢弃异常块 0，非有限值块 0，尾部 0 B；→ C:\Users\Lenovo\AppData\Local\Temp\tmphdnwys3e\capture.csv
+  提示：JustFloat 不带时间戳，rate-hz 是显式假设，必须与真实采集节拍核对。
+[合成仿真，非实车] 写出 C:\Users\Lenovo\AppData\Local\Temp\tmpnx5hhz1k\demo.csv：41 样点，20 Hz；Kp=0.4, Ki=12.0, FF=4.0, limit=100.0%; plant K/tau/theta=2.0/0.2/0.04
+  基线来源：CLI override
+[合成仿真，非实车] 写出 C:\Users\Lenovo\AppData\Local\Temp\tmpnx5hhz1k\demo_copy.csv：41 样点，20 Hz；Kp=0.4, Ki=12.0, FF=4.0, limit=100.0%; plant K/tau/theta=2.0/0.2/0.04
+  基线来源：CLI override
+[离线分析] demo.csv | 41 样点 | 20.00 Hz | 不连接硬件
+  FL: Rise 171.5 ms | 超调 13.61% | 稳态误差 1.21% | 反转 3
+  FR: Rise 209.0 ms | 超调 11.47% | 稳态误差 1.46% | 反转 3
+  RL: Rise 252.6 ms | 超调 8.61% | 稳态误差 0.05% | 反转 2
+  RR: Rise 176.9 ms | 超调 12.17% | 稳态误差 0.89% | 反转 3
+  FOPDT 闭环等效拟合：FL:high, FR:high, RL:high, RR:high
+  [仅离线候选] KI 12.0 → 3.0 （模型改善 44.5%，置信 high）
+  下一步建议：在四轮闭环等效 FOPDT 替代模型中，单变量 ki 12.0→3.0 使替代模型评分改善 44.5%；这是候选假设，不是实车保证。（需人工批准，未应用到硬件）
+  报告：C:\Users\Lenovo\AppData\Local\Temp\tmpnx5hhz1k\report\report.md
+  JSON：C:\Users\Lenovo\AppData\Local\Temp\tmpnx5hhz1k\report\report.json
+  规范化CSV：C:\Users\Lenovo\AppData\Local\Temp\tmpnx5hhz1k\report\normalized.csv
+[合成仿真，非实车] 写出 C:\Users\Lenovo\AppData\Local\Temp\tmpttt7gx11\uniform.csv：101 样点，50 Hz；Kp=0.4, Ki=12.0, FF=4.0, limit=100.0%; plant K/tau/theta=2.0/0.2/0.04
+  基线来源：CLI override
