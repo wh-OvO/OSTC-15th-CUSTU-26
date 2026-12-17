@@ -804,6 +804,16 @@ static void test_chassis(int current_hook_enabled)
     in.max_pwm_pct = 0.0f;
     chassis_ctrl_step(&ctrl, &in);
     CHECK(ctrl.pwm_out[0] == 0.0f && ctrl.stall_mask == 0U);
+    /* Zero ceiling must publish a consistent zero-demand snapshot: otherwise
+     * telemetry/VOFA keep reporting the previous non-zero targets and twist
+     * even though no PWM is being applied. */
+    CHECK(ctrl.vx_eff == 0.0f && ctrl.vy_eff == 0.0f && ctrl.wz_eff == 0.0f);
+    for (i = 0; i < 4; ++i) {
+        CHECK(ctrl.omega_target[i] == 0.0f);
+        CHECK(ctrl.rpm_target[i] == 0.0f);
+        CHECK(ctrl.pwm_raw[i] == 0.0f);
+        CHECK(ctrl.pwm_out[i] == 0.0f);
+    }
 
     /* Dynamic accel_limit caps linear slew: first outer tick vx <= 0.5*0.01. */
     chassis_ctrl_init(&ctrl, &cfg);

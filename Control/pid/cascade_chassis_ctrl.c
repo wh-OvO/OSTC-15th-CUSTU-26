@@ -357,9 +357,14 @@ void chassis_ctrl_step(chassis_ctrl_t *ctrl, const chassis_ctrl_input_t *input)
             incremental_pi_clear(&ctrl->wheel_pi[i]);
             current_loop_pi_clear(&ctrl->current_loop[i]);
             stall_detector_reset(&ctrl->stall[i]);
+            ctrl->omega_target[i] = 0.0f;
+            ctrl->rpm_target[i] = 0.0f;
             ctrl->pwm_raw[i] = 0.0f;
             ctrl->pwm_out[i] = 0.0f;
         }
+        ctrl->vx_eff = 0.0f;
+        ctrl->vy_eff = 0.0f;
+        ctrl->wz_eff = 0.0f;
         ctrl->stall_mask = 0U;
         ctrl->stall_derated = 0U;
         return;

@@ -48,7 +48,7 @@
 - 斜坡：`ax_max/ay_max/alpha_z_max` 三轴独立限幅；`input.accel_limit>0` 时只额外收紧两个线加速度上限，角加速度仍由配置限。
 - 逆解：`max_wheel_rpm` 决定等比例轮速上限，目标同时写 `omega_target[]/rpm_target[]`。
 - 内环：四轮独立增量 PI，默认单位 `PWM%/rpm`，带目标方向静摩擦死区前馈；饱和时将 PI 基值钳在可达边界，不累积超额积分。
-- 限幅：输入 `max_pwm_pct` 夹到 `[0,100]`；`PUSH_TORQUE_LIM` 再与 `push_pwm_pct` 取小；`max_pwm_pct<=0` 清 PI 与堵转状态。
+- 限幅：输入 `max_pwm_pct` 夹到 `[0,100]`；`PUSH_TORQUE_LIM` 再与 `push_pwm_pct` 取小；`max_pwm_pct<=0` 清 PI、堵转、四轮目标与有效速度，避免零输出时仍发布旧目标。
 - 堵转：检测器用“候选 PWM + 实测 rpm”累计 `hold_ms`，任一轮触发即置对应 mask 并把本周期最终 PWM 立即限到 `stall_derate_pwm_pct`。保护状态保持锁存（降低 PWM 本身不算恢复），直到实测 `|rpm|>=stall_min_rpm`、控制器失能/急停/复位或 `max_pwm_pct<=0`。
 - 失能/`SOFT_ESTOP`：立即零输出并清 PI、斜坡、堵转等动态状态；急停锁存由上层安全状态机负责。
 - 电流环钩子：默认旁路。将 `ctrl.current_loop_enabled=1` 后，速度 PI 的百分比输出按 `current_full_scale_a` 映射为电流参考，四轮电流 PI 以 `phase_current_a[]` 为反馈输出最终 PWM 百分比，同样受动态限幅和堵转保护约束。
@@ -67,6 +67,7 @@
 arm-none-eabi-gcc -mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -mfloat-abi=hard -std=c99 `
   -Wall -Wextra -Werror -pedantic -IControl -IProtocol -c Control/pid/pid_controller.c -o $env:TEMP\pid.o
 # 主机：VS 开发者环境 + Swift clang-cl，/TC /std=c99 /W4 /WX
+# 主机一键单测：pwsh -NoProfile -File Control/tests/run_host_tests.ps1
 ```
 
 单测覆盖：两种布局 4 类运动正逆闭环与等比例饱和；矩形里程计、跨 ±π 连续、RK2 圆弧精度、相对视觉/绝对复位、陀螺融合；增量 PI 阶跃/抗饱和/前馈/无扰重启；角度 PID 边界及短路径闭环；斜坡约束；堵转超时/锁存/恢复；完整串级限幅、选择性堵转位、PUSH 限幅、yaw-lock、视觉外环、软急停与电流钩子；Mahony 静态倾斜收敛、零偏校准及纯 yaw 跨边界跟踪。

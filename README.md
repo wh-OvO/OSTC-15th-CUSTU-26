@@ -77,8 +77,12 @@ python Tools/test_protocol.py
 # 5. 协议层台架模拟闭环自测（离线 loopback）
 python Tools/mock_host_tester.py --mode loopback
 
-# 6. 全栈端到端闭环集成测试（Protocol + Control + BSP + App，9 组 424/450 检查点）
-pwsh -NoProfile -File App/tests/run_host_integration.ps1
+# 6. 全栈端到端闭环集成测试（Protocol + Control + BSP + App；默认 WIT，可换 SPI2_ICM42688）
+pwsh -NoProfile -File App/tests/run_host_integration.ps1 -Backend WIT_UART
+pwsh -NoProfile -File App/tests/run_host_integration.ps1 -Backend SPI2_ICM42688
+
+# 7. Control 独立主机单测（VS Build Tools + clang-cl，自动临时目录清理）
+pwsh -NoProfile -File Control/tests/run_host_tests.ps1
 ```
 
 ### 真实固件构建（CubeMX 1 v6.12.1，已产出 `.elf/.bin/.hex`）
