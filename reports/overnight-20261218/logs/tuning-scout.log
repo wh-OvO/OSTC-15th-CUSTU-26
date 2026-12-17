@@ -1,0 +1,68 @@
+# tuning-scout 工作日志（2026-12-18，Asia/Shanghai）
+# 基线 f5cd0da；仅写入 docs/08、reports/03、logs/tuning-scout.log、Tools/tuning/**；未 commit。
+
+[2026-12-18T04:40:59+08:00] START ds-tuning-scout / 2027 光设象棋对抗车
+  - 工作目录：C:\Users\Lenovo\Desktop\elec_control\2027光设大赛赛题一智能象棋对抗赛\电控
+  - git branch = work/overnight-20261218；HEAD = f5cd0da；初始仅 reports/ 未跟踪。
+  - 阅读：reports/overnight-20261218/00-lead-plan.md、README.md、Control/README.md、control_config.h、pid_controller.h/.c、cascade_chassis_ctrl.h、tests/test_control.c、Tools/mock_host_tester.py、App/tests/run_host_integration.ps1、docs/03 §8、docs/04 Stage 2/3/7，grep App/app_tasks.c 与 BSP/diag。
+  - 禁改范围已确认：未动既有源码/测试/配置/文档；不派子代理；不开串口/CAN、不向硬件写入参数；不装依赖；不 commit。
+
+[2026-12-18T04:41–04:43+08:00] 基线与主机环境复核（真实运行）
+  - `python --version` → Python 3.15.2
+  - importlib 检查：numpy=yes, serial=yes；scipy/pandas/matplotlib/pytest/can/optuna/ax/botorch=no。
+  - `python Tools/test_protocol.py` → Ran 32 tests ... OK
+  - `python Tools/mock_host_tester.py --mode loopback` → PASS；合法帧 172，CRC 错 0，丢弃字节 0；帧计数 0x201=61、0x202=61、0x203=31、0x204=19
+  - `pwsh -NoProfile -File App/tests/run_host_integration.ps1 -Backend WIT_UART` → groups=10 passed=10 failed_groups=0 checks=461 failed_checks=0；RESULT: PASS
+  - `-Backend SPI2_ICM42688` → groups=10 passed=10 failed_groups=0 checks=487 failed_checks=0；RESULT: PASS
+  - Control 独立单测（clang-cl /TC /std:c11 /W4 /WX /O2，在 ASCII %TEMP% 构建，4 源 + Control/tests/test_control.c）→ checks=403 failures=0；ALL TESTS PASS；临时目录已清理。
+  - 源码事实：Task_HMI_Debug 50 ms 发 VOFA 10 通道（ch0..3 target rpm、ch4..7 meas rpm、ch8 yaw deg、ch9 vbat V），44 B；无 PWM/电流/状态通道；无在线写增益；mock VirtualSlave 为理想协议执行器，无 CSV 导出参数。
+
+[2026-12-18T04:42–04:47+08:00] 网络调研（实际访问；本机 7897 不可用后走可用的直接网络路由，未改代理配置）
+  - VOFA+：web_fetch 官网/下载/更新日志/JustFloat/FAQ/支持：1.5.2 (2026-12-16)，Win64/macOS/Linux x86_64+ARM64，调试免费/皮肤付费，协议帧=小端 float 数组+00 00 80 7F，本体未见 OSI 开源许可。
+    URL: https://www.vofa.plus/ ; /downloads/ ; /docs/learning ; /docs/learning/dataengines/justfloat ; /docs/function/release_note ; /docs/FAQ/faq ; /docs/support_vofa/introduce
+  - GitHub API（2026-12-18 04:42 左右快照，User-Agent tuning-scout）：
+    PlotJuggler/PlotJuggler MPL-2.0 pushed 2026-12-17T20:19:07Z archived=false（facontidavide/PlotJuggler 重定向）；官网 plotjuggler.io 4.2.1，Windows/Linux/macOS；raw README：浏览器版 GPL-3.0 附注。
+    foxglove/studio license API=null, archived=true pushed 2024-07-18T21:29:12Z；官方 docs local data 要 developer seat，支持 MCAP/ROS/ULog，CSV 需 data loader；MPL-2.0 依据归档 README/package 检索摘要，未取得 raw LICENSE。
+    hyOzd/serialplot GPL-3.0 pushed 2025-05-28T09:56:01Z archived=false。
+    linux-can/can-utils license API=null pushed 2026-12-16T09:35:59Z；raw candump.c SPDX=(GPL-2.0-only OR BSD-3-Clause)；LICENSES 目录=BSD-3-Clause、GPL-2.0-only.txt、Linux-syscall-note.txt；README 列出 candump/canplayer Linux SocketCAN。
+    hardbyte/python-can LGPL-3.0 pushed 2026-12-17T15:47:58Z；docs file_io（检索摘要）列 candump/TRC/CSV 等 writer。
+    collin80/SavvyCAN license=MIT pushed 2026-12-10T00:53:26Z archived=false default_branch=QT6WIP；raw LICENSE 为 MIT。
+  - 电机/算法：
+    simplefoc/Arduino-FOC MIT pushed 2026-10-07T05:38:40Z；olddocs.simplefoc.com/v2.2/velocity_loop 实际抓取：速度环在力矩环外，P/I/D、output_ramp、LPF_velocity.Tf（示例0.01s/取值范围讨论），先P/I。
+    vedderb/vesc_tool GPL-3.0 pushed 2026-12-15；vesc_tool raw README：Windows/Linux/macOS/Android/iOS 有包；vedderb/bldc README：GPLv3；vesc-project.com/vesc_tool（检索摘要）：向导与帮助。
+    odriverobotics/ODrive MIT pushed 2026-01-20；docs.odriverobotics.com/v/latest/guides/tuning.html 实际抓取：自动调参为未来功能；先关 vel_integrator、vel_gain 每步约30%到微振后回退到50%、再加积分到欠阻尼回退约50%；liveplotter。
+    mjbots/moteus Apache-2.0 pushed 2026-12-04；raw docs/reference.md 确认有 PID Tuning 指南/配置/limits 索引。
+    br3ttb/Arduino-PID-AutoTune-Library license API=null pushed 2020-07-11；raw README.txt 标注 BSD License；继电器/ZN 自动调参；GitHub API 无 SPDX。
+    wilsonrljr/sysidentpy BSD-3-Clause pushed 2026-11-27；optuna/optuna MIT pushed 2026-12-11；facebook/Ax（重定向 meta/Ax）MIT pushed 2026-12-17；pytorch/botorch（重定向 meta-pytorch/botorch）MIT pushed 2026-12-14；python-control/python-control BSD-3-Clause pushed 2026-10-28。
+    https://github.com/wilsonrp/sysidentpy = 404（改查 wilsonrljr/sysidentpy 成功）。
+  - 跟踪/许可：
+    SEGGER RTT Viewer 官方页实际抓取：随 J-Link 软件包，对 J-Link/J-Trace 免费，Windows/macOS/Linux；SystemView 许可与 Percepio View 页面正文抓取超时/重定向，仅经 web_search 的官方检索摘要核对：SystemView Friendly License 教育/非商业免费、商用另许；Percepio View 免费 FreeRTOS 工具，Tracealyzer 商业。
+  - 论文检索摘要核对：SIMC 10.1016/S0959-1524(02)00062-8；IMC 10.1021/i200032a041；relay tutorial 10.1016/S0959-1524(01)00025-7；IFT 10.1109/37.710876；VRFT 10.1016/S0005-1098(02)00032-8。
+
+[2026-12-18T04:47–04:51+08:00] 原创原型实现（均新建于 Tools/tuning/**）
+  - wheeltune/telemetry.py：CSV 别名/单位/缺失处理；JustFloat 解帧；candump 0x202/0x203/0x204 解码。
+  - wheeltune/metrics.py：4 轮阶跃指标、均衡、供电、可选 PWM 达限幅、回零。
+  - wheeltune/modeling.py：增量 PI+FOPDT 离线 200Hz 模拟、有界 FOPDT 闭环等效拟合、有限单变量候选、simc_imc_pi 公式。
+  - wheeltune/advisor.py、report.py、cli.py、wheel_tune.py：确定性诊断、审批标志、Markdown/JSON/规范化 CSV、simulate/decode 子命令。
+  - tests/test_wheel_tune.py：17 测试。
+  - 修复过程：初版测试 17 项 5 失败（JustFloat 噪声前缀恢复、candump 未知帧空行、测试期望/来源写错）→ 修正解码器与测试 → 最终 17/17 OK。
+  - JustFloat 解帧规则：帧尾前多余噪声取最近 payload_len 字节（40）并计 discarded；短帧/非有限值丢弃，不零填充；无时间戳，显式 `--rate-hz`。
+
+[2026-12-18T04:51:09+08:00] 合成演示与报告（真实运行）
+  - `python Tools/tuning/wheel_tune.py simulate --out Tools/tuning/examples/demo_air_20hz.csv` → 41 样点，20 Hz；基线来自 control_config.h sha256:59a66b0547d5…；Kp=0.4, Ki=12, FF=4, limit=100。
+  - `... analyze ... --outdir Tools/tuning/examples/demo_report --profile air`（耗时约0.62s）→
+    FL Rise 171.5 ms / OS 13.61% / SS 1.21%；FR 209.0 / 11.47 / 1.46；RL 252.6 / 8.61 / 0.05；RR 176.9 / 12.17 / 0.89；
+    FOPDT 闭环等效 FL/FR/RL/RR 均 high；R² 0.99938/0.99966/0.99952/0.99965；NRMSE 0.814/0.621/0.758/0.614%。
+    首选替代模型候选：KI 12.0→3.0（×0.25），模型改善 44.46%，预测 max Rise 273.4 ms、max OS 7.86%、max SS 1.68%；另两名为 KP×1.6→0.64、KP×1.4→0.56（预测超调>10%已标✗）。
+    输出 demo_report/report.md、report.json、normalized.csv；报告标 hardware_modified=false、requires_human_approval=true、hardware_applied=false、low_sample_rate、pwm_not_observed；全部为合成数据，非实车。
+  - `python -m unittest discover -s Tools/tuning/tests -v` → Ran 17 tests in 0.903s，OK（此前多轮失败/修复详见上文）。
+  - 生成 docs/08-AI辅助调车闭环工具链调研与落地方案.md、reports/overnight-20261218/03-ai-tuning-toolchain.md、Tools/tuning/README.md。
+
+[2026-12-18T04:54–04:56+08:00] 自审、措辞清理与最终复核
+  - 清理文档/代码/报告中禁令措辞（改用事实性限制描述）；修正 Percepio 拼写与 docs/08 链接。
+  - 链接检查：docs/08（61 个链接）、reports/03（9 个链接）、Tools/tuning/README、demo report 的本地链接全部解析存在。
+  - 代码复核：修正短于一个控制周期的 θ 插值，避免当前拍 u[k] 反向泄露；重新生成 demo 与报告，指标/拟合数值与交付表一致。
+  - 最终重跑：`PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s Tools/tuning/tests -v` → **Ran 17 tests in 0.873s，OK**（重新生成 demo 前）；demo 重生成：KI 12.0→3.0、模型改善 44.46%、R² 0.99938..0.99965、均 high。
+  - 删除 Tools/tuning/**/__pycache__ 与 %TEMP% 测试日志；git diff 对既有跟踪文件为空；git status 仅新增允许路径（Tools/tuning/**、docs/08、reports/03、logs/tuning-scout.log）。未 commit、未切分支、未改任何既有源码/测试/配置/文档。
+  - 清缓存后最终复跑：`python -B -m unittest discover -s Tools/tuning/tests -v` → **Ran 17 tests in 0.856s，OK**；复核 `pycache_dirs=0`，临时测试日志已清理；跟踪文件 `git diff --stat` 为空。
+  - 交付结论：离线原型与调研可用；实板/实车、同步 PWM/高采样记录尚未进行，等待 Lead 审阅整合与用户醒来后安全前置/实采。

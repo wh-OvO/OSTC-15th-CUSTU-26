@@ -1,0 +1,722 @@
+{
+  "schema_version": "1.0",
+  "generated_at_utc": "2026-12-17T20:54:37Z",
+  "tool": "wheeltune 1.0.0",
+  "mode": "offline_recommendation_only",
+  "hardware_modified": false,
+  "source": {
+    "file_name": "demo_air_20hz.csv",
+    "file_sha256": "05f5332a810c2135e1223188f151ca0471b82d74c1eb50dd173752ee632810eb",
+    "sample_count": 41,
+    "sample_rate_hz": 20.0,
+    "median_dt_s": 0.05,
+    "max_dt_s": 0.05,
+    "sampling_flags": [
+      "low_sample_rate"
+    ]
+  },
+  "acceptance": {
+    "profile": "air",
+    "limits": {
+      "rise_time_ms": 300.0,
+      "overshoot_pct": 10.0,
+      "steady_error_pct": 3.0,
+      "balance_pct": 5.0
+    },
+    "band_fraction": 0.05,
+    "steady_window_s": 0.3,
+    "min_step_rpm": 10.0,
+    "note": "队内离线门槛，来自 docs/04；不是实车验收结论。"
+  },
+  "gains_baseline": {
+    "kp": 0.4,
+    "ki": 12.0,
+    "ff_pct": 4.0,
+    "ff_min_rpm": 2.0,
+    "dt_s": 0.005,
+    "pwm_limit_pct": 100.0,
+    "sources": {
+      "kp": "control_config.h (sha256:59a66b0547d5…)",
+      "ki": "control_config.h (sha256:59a66b0547d5…)",
+      "ff_pct": "control_config.h (sha256:59a66b0547d5…)",
+      "ff_min_rpm": "control_config.h (sha256:59a66b0547d5…)",
+      "dt_s": "control_config.h (sha256:59a66b0547d5…)",
+      "pwm_limit_pct": "control_config.h (sha256:59a66b0547d5…)"
+    },
+    "config_path": "C:\\Users\\Lenovo\\Desktop\\elec_control\\2027光设大赛赛题一智能象棋对抗赛\\电控\\Control\\control_config.h"
+  },
+  "processing": {
+    "time_column": "t_ms",
+    "data_rows_parsed": 41,
+    "comment_lines": 2,
+    "unknown_columns_ignored": [],
+    "reordered_by_time": false,
+    "duplicate_timestamps_dropped": 0,
+    "missing_actual_counts_before_impute": {
+      "FL_actual_rpm": 0,
+      "FR_actual_rpm": 0,
+      "RL_actual_rpm": 0,
+      "RR_actual_rpm": 0
+    },
+    "imputed_actual_counts": {
+      "FL_actual_rpm": 0,
+      "FR_actual_rpm": 0,
+      "RL_actual_rpm": 0,
+      "RR_actual_rpm": 0
+    },
+    "max_gap_samples": 2,
+    "has_pwm": false,
+    "has_vbus": true,
+    "csv_header_original": [
+      "t_ms",
+      "FL_tgt_rpm",
+      "FR_tgt_rpm",
+      "RL_tgt_rpm",
+      "RR_tgt_rpm",
+      "FL_meas_rpm",
+      "FR_meas_rpm",
+      "RL_meas_rpm",
+      "RR_meas_rpm",
+      "yaw_deg",
+      "vbat_V"
+    ]
+  },
+  "sampling_warnings": [
+    "平均采样率 20.00 Hz（中位周期 50.0 ms）低于 40 Hz；20 Hz 快照对 300 ms 内瞬态只有个位数样点，Rise/Settling 的数值分辨率约一个采样周期。"
+  ],
+  "metrics": {
+    "wheels": {
+      "FL": {
+        "sign": 1,
+        "step_low_rpm": 0.0,
+        "step_high_rpm": 150.0,
+        "measured_start_rpm": -0.1082,
+        "peak_rpm": 170.429,
+        "peak_time_s": 0.4475,
+        "rise_time_s": 0.171453,
+        "overshoot_pct": 13.6095,
+        "settling_time_s": 0.752028,
+        "steady_window_target_rpm": 150.0,
+        "steady_window_actual_rpm": 151.808,
+        "steady_error_signed_rpm": 1.808,
+        "steady_error_rpm": 1.808,
+        "steady_error_pct": 1.2053,
+        "hold_window_s": 0.3,
+        "hold_available_s": 0.3,
+        "hold_complete": true,
+        "high_hold_s": 1.15,
+        "tail_peak_to_peak_rpm": 8.973,
+        "tail_peak_to_peak_pct": 5.982,
+        "oscillation_reversals": 3,
+        "target_ramp_s": 0.0425,
+        "target_intermediate_samples": 0,
+        "pwm_available": false,
+        "pwm_peak_abs_pct": null,
+        "pwm_rail_fraction": null,
+        "plateau_limited_suspected": false,
+        "saturation_evidence": "PWM 通道缺失，尚不可确认电气饱和；仅按响应形态判断。",
+        "return": {
+          "available": true,
+          "target_after_return_rpm": 0.0,
+          "settling_time_s": null,
+          "final_residual_rpm": 40.9158,
+          "final_signed_rpm": -40.9158,
+          "tail_peak_to_peak_rpm": 104.6544,
+          "direction_reversals": 1
+        },
+        "flags": {
+          "rise_time_ok": true,
+          "overshoot_ok": false,
+          "steady_error_ok": true
+        },
+        "warnings": [
+          "pwm_not_observed"
+        ],
+        "timing": {
+          "cmd_start_s": 0.2525,
+          "response_end_s": 1.45,
+          "t10_s": 0.354093,
+          "t90_s": 0.525546
+        },
+        "definitions": {
+          "rise": "actual 10%→90% of (high target − pre-step actual)",
+          "overshoot": "max(0, peak − high target median) / excursion ×100%, evaluated before target leaves high plateau",
+          "settling_time": "first entry into ±band around high target that remains until plateau end; origin = target 5% crossing",
+          "band_fraction": 0.05,
+          "steady_window_s": 0.3,
+          "oscillation_reversals": "meaningful direction reversals after 90% crossing; threshold 1% of excursion or 0.25 rpm"
+        }
+      },
+      "FR": {
+        "sign": 1,
+        "step_low_rpm": 0.0,
+        "step_high_rpm": 150.0,
+        "measured_start_rpm": 0.1083,
+        "peak_rpm": 167.186,
+        "peak_time_s": 0.4975,
+        "rise_time_s": 0.209041,
+        "overshoot_pct": 11.4656,
+        "settling_time_s": 0.837164,
+        "steady_window_target_rpm": 150.0,
+        "steady_window_actual_rpm": 152.185,
+        "steady_error_signed_rpm": 2.185,
+        "steady_error_rpm": 2.185,
+        "steady_error_pct": 1.4567,
+        "hold_window_s": 0.3,
+        "hold_available_s": 0.3,
+        "hold_complete": true,
+        "high_hold_s": 1.15,
+        "tail_peak_to_peak_rpm": 8.877,
+        "tail_peak_to_peak_pct": 5.918,
+        "oscillation_reversals": 3,
+        "target_ramp_s": 0.0425,
+        "target_intermediate_samples": 0,
+        "pwm_available": false,
+        "pwm_peak_abs_pct": null,
+        "pwm_rail_fraction": null,
+        "plateau_limited_suspected": false,
+        "saturation_evidence": "PWM 通道缺失，尚不可确认电气饱和；仅按响应形态判断。",
+        "return": {
+          "available": true,
+          "target_after_return_rpm": 0.0,
+          "settling_time_s": null,
+          "final_residual_rpm": 31.037,
+          "final_signed_rpm": -31.037,
+          "tail_peak_to_peak_rpm": 92.0483,
+          "direction_reversals": 1
+        },
+        "flags": {
+          "rise_time_ok": true,
+          "overshoot_ok": false,
+          "steady_error_ok": true
+        },
+        "warnings": [
+          "pwm_not_observed"
+        ],
+        "timing": {
+          "cmd_start_s": 0.2525,
+          "response_end_s": 1.45,
+          "t10_s": 0.360598,
+          "t90_s": 0.569639
+        },
+        "definitions": {
+          "rise": "actual 10%→90% of (high target − pre-step actual)",
+          "overshoot": "max(0, peak − high target median) / excursion ×100%, evaluated before target leaves high plateau",
+          "settling_time": "first entry into ±band around high target that remains until plateau end; origin = target 5% crossing",
+          "band_fraction": 0.05,
+          "steady_window_s": 0.3,
+          "oscillation_reversals": "meaningful direction reversals after 90% crossing; threshold 1% of excursion or 0.25 rpm"
+        }
+      },
+      "RL": {
+        "sign": 1,
+        "step_low_rpm": 0.0,
+        "step_high_rpm": 150.0,
+        "measured_start_rpm": -0.1149,
+        "peak_rpm": 162.93,
+        "peak_time_s": 0.5475,
+        "rise_time_s": 0.252622,
+        "overshoot_pct": 8.6134,
+        "settling_time_s": 0.913852,
+        "steady_window_target_rpm": 150.0,
+        "steady_window_actual_rpm": 149.9281,
+        "steady_error_signed_rpm": -0.0719,
+        "steady_error_rpm": 0.0719,
+        "steady_error_pct": 0.0479,
+        "hold_window_s": 0.3,
+        "hold_available_s": 0.3,
+        "hold_complete": true,
+        "high_hold_s": 1.15,
+        "tail_peak_to_peak_rpm": 13.588,
+        "tail_peak_to_peak_pct": 9.0587,
+        "oscillation_reversals": 2,
+        "target_ramp_s": 0.0425,
+        "target_intermediate_samples": 0,
+        "pwm_available": false,
+        "pwm_peak_abs_pct": null,
+        "pwm_rail_fraction": null,
+        "plateau_limited_suspected": false,
+        "saturation_evidence": "PWM 通道缺失，尚不可确认电气饱和；仅按响应形态判断。",
+        "return": {
+          "available": true,
+          "target_after_return_rpm": 0.0,
+          "settling_time_s": 0.541556,
+          "final_residual_rpm": 44.2865,
+          "final_signed_rpm": -44.2865,
+          "tail_peak_to_peak_rpm": 68.7823,
+          "direction_reversals": 1
+        },
+        "flags": {
+          "rise_time_ok": true,
+          "overshoot_ok": true,
+          "steady_error_ok": true
+        },
+        "warnings": [
+          "pwm_not_observed"
+        ],
+        "timing": {
+          "cmd_start_s": 0.2525,
+          "response_end_s": 1.45,
+          "t10_s": 0.364819,
+          "t90_s": 0.617442
+        },
+        "definitions": {
+          "rise": "actual 10%→90% of (high target − pre-step actual)",
+          "overshoot": "max(0, peak − high target median) / excursion ×100%, evaluated before target leaves high plateau",
+          "settling_time": "first entry into ±band around high target that remains until plateau end; origin = target 5% crossing",
+          "band_fraction": 0.05,
+          "steady_window_s": 0.3,
+          "oscillation_reversals": "meaningful direction reversals after 90% crossing; threshold 1% of excursion or 0.25 rpm"
+        }
+      },
+      "RR": {
+        "sign": 1,
+        "step_low_rpm": 0.0,
+        "step_high_rpm": 150.0,
+        "measured_start_rpm": -0.222,
+        "peak_rpm": 168.278,
+        "peak_time_s": 0.4475,
+        "rise_time_s": 0.176925,
+        "overshoot_pct": 12.1673,
+        "settling_time_s": 0.730301,
+        "steady_window_target_rpm": 150.0,
+        "steady_window_actual_rpm": 151.336,
+        "steady_error_signed_rpm": 1.336,
+        "steady_error_rpm": 1.336,
+        "steady_error_pct": 0.8907,
+        "hold_window_s": 0.3,
+        "hold_available_s": 0.3,
+        "hold_complete": true,
+        "high_hold_s": 1.15,
+        "tail_peak_to_peak_rpm": 6.631,
+        "tail_peak_to_peak_pct": 4.4207,
+        "oscillation_reversals": 3,
+        "target_ramp_s": 0.0425,
+        "target_intermediate_samples": 0,
+        "pwm_available": false,
+        "pwm_peak_abs_pct": null,
+        "pwm_rail_fraction": null,
+        "plateau_limited_suspected": false,
+        "saturation_evidence": "PWM 通道缺失，尚不可确认电气饱和；仅按响应形态判断。",
+        "return": {
+          "available": true,
+          "target_after_return_rpm": 0.0,
+          "settling_time_s": null,
+          "final_residual_rpm": 36.6799,
+          "final_signed_rpm": -36.6799,
+          "tail_peak_to_peak_rpm": 101.0918,
+          "direction_reversals": 1
+        },
+        "flags": {
+          "rise_time_ok": true,
+          "overshoot_ok": false,
+          "steady_error_ok": true
+        },
+        "warnings": [
+          "pwm_not_observed"
+        ],
+        "timing": {
+          "cmd_start_s": 0.2525,
+          "response_end_s": 1.45,
+          "t10_s": 0.35219,
+          "t90_s": 0.529115
+        },
+        "definitions": {
+          "rise": "actual 10%→90% of (high target − pre-step actual)",
+          "overshoot": "max(0, peak − high target median) / excursion ×100%, evaluated before target leaves high plateau",
+          "settling_time": "first entry into ±band around high target that remains until plateau end; origin = target 5% crossing",
+          "band_fraction": 0.05,
+          "steady_window_s": 0.3,
+          "oscillation_reversals": "meaningful direction reversals after 90% crossing; threshold 1% of excursion or 0.25 rpm"
+        }
+      }
+    },
+    "all_wheels_analyzed": true,
+    "balance": {
+      "available": true,
+      "applicable": true,
+      "mean_actual_rpm": 151.3143,
+      "fastest_wheel": "FR",
+      "slowest_wheel": "RL",
+      "spread_pct": 1.4915,
+      "target_spread_pct": 0.0,
+      "limit_pct": 5.0,
+      "pass": true,
+      "note": "同一保持窗内四轮平均实测转速 (max−min)/|mean|；各轮目标相差 >5% 时不作同目标均衡判定。"
+    },
+    "supply": {
+      "available": true,
+      "baseline_v": 12.0475,
+      "min_during_response_v": 11.9527,
+      "sag_pct": 0.7869,
+      "team_loaded_min_v": 10.8,
+      "below_team_loaded_min": false
+    }
+  },
+  "modeling": {
+    "method": "closed-loop effective FOPDT + repository incremental PI (200 Hz); bounded grid + local refinement",
+    "fit_confidence_rule": "high: R2>=0.90 and NRMSE<=8%; medium: R2>=0.75 and NRMSE<=15%; else low",
+    "fits": {
+      "FL": {
+        "wheel": "FL",
+        "plant": {
+          "gain_rpm_per_pct": 2.208,
+          "tau_s": 0.20003,
+          "dead_time_s": 0.035
+        },
+        "rmse_rpm": 1.9489,
+        "nrmse_pct": 0.8142,
+        "r2": 0.99938,
+        "confidence": "high",
+        "samples": 41,
+        "window_duration_s": 2.0,
+        "definition": "closed-loop equivalent FOPDT (target→rpm), not open-loop plant"
+      },
+      "FR": {
+        "wheel": "FR",
+        "plant": {
+          "gain_rpm_per_pct": 2.05088,
+          "tau_s": 0.2014,
+          "dead_time_s": 0.043
+        },
+        "rmse_rpm": 1.4578,
+        "nrmse_pct": 0.6206,
+        "r2": 0.99966,
+        "confidence": "high",
+        "samples": 41,
+        "window_duration_s": 2.0,
+        "definition": "closed-loop equivalent FOPDT (target→rpm), not open-loop plant"
+      },
+      "RL": {
+        "wheel": "RL",
+        "plant": {
+          "gain_rpm_per_pct": 1.972,
+          "tau_s": 0.2356,
+          "dead_time_s": 0.04
+        },
+        "rmse_rpm": 1.7143,
+        "nrmse_pct": 0.7581,
+        "r2": 0.99952,
+        "confidence": "high",
+        "samples": 41,
+        "window_duration_s": 2.0,
+        "definition": "closed-loop equivalent FOPDT (target→rpm), not open-loop plant"
+      },
+      "RR": {
+        "wheel": "RR",
+        "plant": {
+          "gain_rpm_per_pct": 2.116,
+          "tau_s": 0.1786,
+          "dead_time_s": 0.035
+        },
+        "rmse_rpm": 1.4547,
+        "nrmse_pct": 0.614,
+        "r2": 0.99965,
+        "confidence": "high",
+        "samples": 41,
+        "window_duration_s": 2.0,
+        "definition": "closed-loop equivalent FOPDT (target→rpm), not open-loop plant"
+      }
+    },
+    "surrogate_recommendation": {
+      "available": true,
+      "confidence": "high",
+      "reason": "在四轮等效 FOPDT 替代模型上，有限单变量候选中存在优于基线的方案。",
+      "candidates": [
+        {
+          "parameter": "ki",
+          "multiplier": 0.25,
+          "baseline_value": 12.0,
+          "candidate_value": 3.0,
+          "single_parameter_change": true,
+          "score": 2.08062,
+          "improvement_vs_surrogate_baseline_pct": 44.46,
+          "predicted": {
+            "max_rise_time_ms": 273.43,
+            "max_overshoot_pct": 7.863,
+            "max_settling_time_ms": 838.98,
+            "max_steady_error_pct": 1.678,
+            "max_tail_peak_to_peak_pct": 3.646,
+            "max_oscillation_reversals": 1,
+            "per_wheel_predicted": {
+              "FL": {
+                "rise_time_ms": 236.43,
+                "overshoot_pct": 5.205,
+                "settling_time_ms": 602.06,
+                "steady_error_pct": 0.444,
+                "tail_peak_to_peak_pct": 1.37,
+                "oscillation_reversals": 1
+              },
+              "FR": {
+                "rise_time_ms": 243.51,
+                "overshoot_pct": 5.687,
+                "settling_time_ms": 667.31,
+                "steady_error_pct": 0.616,
+                "tail_peak_to_peak_pct": 1.762,
+                "oscillation_reversals": 1
+              },
+              "RL": {
+                "rise_time_ms": 273.43,
+                "overshoot_pct": 7.863,
+                "settling_time_ms": 838.98,
+                "steady_error_pct": 1.678,
+                "tail_peak_to_peak_pct": 3.646,
+                "oscillation_reversals": 1
+              },
+              "RR": {
+                "rise_time_ms": 240.97,
+                "overshoot_pct": 3.028,
+                "settling_time_ms": 342.64,
+                "steady_error_pct": 0.345,
+                "tail_peak_to_peak_pct": 0.833,
+                "oscillation_reversals": 1
+              }
+            }
+          },
+          "predicted_offline_limits": {
+            "rise_time": true,
+            "overshoot": true,
+            "steady_error": true
+          },
+          "rank": 1
+        },
+        {
+          "parameter": "kp",
+          "multiplier": 1.6,
+          "baseline_value": 0.4,
+          "candidate_value": 0.64,
+          "single_parameter_change": true,
+          "score": 2.42186,
+          "improvement_vs_surrogate_baseline_pct": 35.36,
+          "predicted": {
+            "max_rise_time_ms": 253.21,
+            "max_overshoot_pct": 11.224,
+            "max_settling_time_ms": 595.49,
+            "max_steady_error_pct": 0.605,
+            "max_tail_peak_to_peak_pct": 3.196,
+            "max_oscillation_reversals": 3,
+            "per_wheel_predicted": {
+              "FL": {
+                "rise_time_ms": 175.0,
+                "overshoot_pct": 11.224,
+                "settling_time_ms": 467.43,
+                "steady_error_pct": 0.135,
+                "tail_peak_to_peak_pct": 1.672,
+                "oscillation_reversals": 3
+              },
+              "FR": {
+                "rise_time_ms": 200.94,
+                "overshoot_pct": 9.836,
+                "settling_time_ms": 513.94,
+                "steady_error_pct": 0.605,
+                "tail_peak_to_peak_pct": 2.334,
+                "oscillation_reversals": 3
+              },
+              "RL": {
+                "rise_time_ms": 253.21,
+                "overshoot_pct": 8.172,
+                "settling_time_ms": 595.49,
+                "steady_error_pct": 0.472,
+                "tail_peak_to_peak_pct": 3.196,
+                "oscillation_reversals": 2
+              },
+              "RR": {
+                "rise_time_ms": 168.34,
+                "overshoot_pct": 10.054,
+                "settling_time_ms": 444.99,
+                "steady_error_pct": 0.008,
+                "tail_peak_to_peak_pct": 1.069,
+                "oscillation_reversals": 3
+              }
+            }
+          },
+          "predicted_offline_limits": {
+            "rise_time": true,
+            "overshoot": false,
+            "steady_error": true
+          },
+          "rank": 2
+        },
+        {
+          "parameter": "kp",
+          "multiplier": 1.4,
+          "baseline_value": 0.4,
+          "candidate_value": 0.56,
+          "single_parameter_change": true,
+          "score": 2.7912,
+          "improvement_vs_surrogate_baseline_pct": 25.5,
+          "predicted": {
+            "max_rise_time_ms": 253.21,
+            "max_overshoot_pct": 12.435,
+            "max_settling_time_ms": 705.13,
+            "max_steady_error_pct": 0.986,
+            "max_tail_peak_to_peak_pct": 4.375,
+            "max_oscillation_reversals": 3,
+            "per_wheel_predicted": {
+              "FL": {
+                "rise_time_ms": 175.0,
+                "overshoot_pct": 12.435,
+                "settling_time_ms": 477.8,
+                "steady_error_pct": 0.247,
+                "tail_peak_to_peak_pct": 2.689,
+                "oscillation_reversals": 3
+              },
+              "FR": {
+                "rise_time_ms": 200.94,
+                "overshoot_pct": 10.755,
+                "settling_time_ms": 705.13,
+                "steady_error_pct": 0.986,
+                "tail_peak_to_peak_pct": 3.402,
+                "oscillation_reversals": 3
+              },
+              "RL": {
+                "rise_time_ms": 253.21,
+                "overshoot_pct": 8.819,
+                "settling_time_ms": 607.2,
+                "steady_error_pct": 0.613,
+                "tail_peak_to_peak_pct": 4.375,
+                "oscillation_reversals": 2
+              },
+              "RR": {
+                "rise_time_ms": 168.34,
+                "overshoot_pct": 11.26,
+                "settling_time_ms": 456.73,
+                "steady_error_pct": 0.0,
+                "tail_peak_to_peak_pct": 1.879,
+                "oscillation_reversals": 3
+              }
+            }
+          },
+          "predicted_offline_limits": {
+            "rise_time": true,
+            "overshoot": false,
+            "steady_error": true
+          },
+          "rank": 3
+        }
+      ],
+      "surrogate_baseline": {
+        "score": 3.74647,
+        "predicted": {
+          "max_rise_time_ms": 253.2,
+          "max_overshoot_pct": 14.648,
+          "max_settling_time_ms": 880.44,
+          "max_steady_error_pct": 2.29,
+          "max_tail_peak_to_peak_pct": 7.703,
+          "max_oscillation_reversals": 3,
+          "per_wheel_predicted": {
+            "FL": {
+              "rise_time_ms": 175.0,
+              "overshoot_pct": 14.648,
+              "settling_time_ms": 726.98,
+              "steady_error_pct": 0.793,
+              "tail_peak_to_peak_pct": 6.074,
+              "oscillation_reversals": 3
+            },
+            "FR": {
+              "rise_time_ms": 200.95,
+              "overshoot_pct": 12.427,
+              "settling_time_ms": 792.09,
+              "steady_error_pct": 2.29,
+              "tail_peak_to_peak_pct": 6.228,
+              "oscillation_reversals": 3
+            },
+            "RL": {
+              "rise_time_ms": 253.2,
+              "overshoot_pct": 10.014,
+              "settling_time_ms": 880.44,
+              "steady_error_pct": 0.868,
+              "tail_peak_to_peak_pct": 7.703,
+              "oscillation_reversals": 2
+            },
+            "RR": {
+              "rise_time_ms": 168.34,
+              "overshoot_pct": 13.417,
+              "settling_time_ms": 689.34,
+              "steady_error_pct": 0.144,
+              "tail_peak_to_peak_pct": 4.817,
+              "oscillation_reversals": 3
+            }
+          }
+        }
+      },
+      "search_space": {
+        "kp_multipliers": [
+          0.6,
+          0.7,
+          0.8,
+          0.9,
+          1.1,
+          1.25,
+          1.4,
+          1.6
+        ],
+        "ki_multipliers": [
+          0.25,
+          0.4,
+          0.6,
+          0.8,
+          1.2,
+          1.5,
+          2.0,
+          2.5
+        ],
+        "one_parameter_per_candidate": true,
+        "kp_bounds": [
+          0.08,
+          0.8
+        ],
+        "ki_bounds": [
+          2.4,
+          30.0
+        ],
+        "ff_unchanged": true,
+        "pwm_limit_unchanged": 100.0
+      }
+    },
+    "open_loop_imc": "未来若经调试构建同时记录 PWM→rpm 并做开环 FOPDT 辨识，可考虑 SIMC/IMC-PI 初值 Kc=τ/[K(λ+θ)]、Ti=min(τ,4(λ+θ))、Ki=Kc/Ti，取 λ=max(θ,0.1τ)；仍须限幅、人工复核、离线仿真后再小步上板。当前输入不含 PWM，本次未套用该公式。"
+  },
+  "diagnosis": [
+    {
+      "code": "overshoot_above_limit",
+      "severity": "warning",
+      "message": "最大超调 13.61%（FL），达到/超过离线门槛 10.0%；优先排查 Kp/Ki 过强、采样延迟或电源/机械松动。"
+    },
+    {
+      "code": "tail_oscillation",
+      "severity": "warning",
+      "message": "FL 在达到 90% 后出现 3 次有效方向反转，保持末段峰峰值 5.98% 目标；提示欠阻尼或积分拖尾；先用替代模型比较 Kp/Ki 单变量候选，再由人在台架验证，不据此直接下结论。"
+    },
+    {
+      "code": "pwm_not_observed",
+      "severity": "info",
+      "message": "当前记录无 PWM/相电流通道，尚不可确认控制是否撞限幅，也未做严格的占空比→转速开环辨识；若出现未达 90% 或大稳态误差，只标为“疑似平台受限”，需更完整调试日志再确认。"
+    },
+    {
+      "code": "sampling_resolution_limited",
+      "severity": "info",
+      "message": "平均采样率 20.00 Hz（中位周期 50.0 ms）低于 40 Hz；20 Hz 快照对 300 ms 内瞬态只有个位数样点，Rise/Settling 的数值分辨率约一个采样周期。"
+    }
+  ],
+  "next_experiment": {
+    "available": true,
+    "parameter": "ki",
+    "baseline_value": 12.0,
+    "candidate_value": 3.0,
+    "multiplier": 0.25,
+    "evidence_type": "closed_loop_surrogate_ranking",
+    "confidence": "high",
+    "reason": "在四轮闭环等效 FOPDT 替代模型中，单变量 ki 12.0→3.0 使替代模型评分改善 44.5%；这是候选假设，不是实车保证。",
+    "requires_human_approval": true,
+    "hardware_applied": false
+  },
+  "limitations": [
+    "仅离线：工具不打开串口/CAN、不烧录、不修改 control_config.h、不向硬件写入任何参数。",
+    "当前 VOFA 10 通道是 20 Hz 任务快照且不含 PWM、相电流、模式或故障位；未确认电气饱和，也未建立占空比→转速的真实开环模型或计算稳定裕度。",
+    "本轮拟合模型假设一阶线性惯性+纯滞后，仅用闭环 target→rpm 与设定增量 PI 拟合；未覆盖齿隙、静摩擦突变、编码器量化、电流环、电池衰减/温升与轮地打滑。",
+    "R²/NRMSE 与替代模型评分只表示对这段波形的描述/内部排序，不是实车通过分数，也不是正式评分。",
+    "同轨迹候选搜索限为有限离散、每次只改 Kp 或 Ki 一个量且 FF/限幅/时序不变；真实硬件上的小范围探索仍必须先经过台架安全前置与人工批准。",
+    "本次未连接任何实板/实车；所有实车项目均为待做。",
+    "输入低于 40 Hz：瞬态指标受采样分辨率限制，适合粗诊和候选生成，不足以单独放行 Stage 3。"
+  ]
+}
